@@ -1,4 +1,34 @@
-# Implementation validation - 21 October 2026
+# Implementation validation
+
+## Maintenance changes - 5 December 2026
+
+The test suite (282 tests) and the bundled quickstart passed with Python 3.11,
+3.12, 3.13 and 3.14 on macOS arm64 and on Linux x86_64 (Ubuntu 24.04).
+
+Equivalence was checked on one CPU thread against the previous code with only
+the placement seed added, using the reference peptide, crambin (1CRN), lysozyme
+(1AKI) and insulin (4INS). Site rankings and final coordinates were identical in
+every step, and files at the saved percentages matched byte for byte apart from
+the date line of the Amber topology and its checksum record.
+
+A complete HSA series ran on an Apple M3 Pro GPU: 99 of 99 substitutions,
+net charges of −14, +36, +86, +134 and +183 e at 0, 25, 50, 75 and 100%, 17
+disulfides retained, and every saved export passing its round-trip check.
+His67 changed from HIP to HIE after substitution 93. Twelve steps had an exact
+tie at the lowest potential. GPU minimization is not deterministic: two ten-step
+runs of the previous and current code exchanged the order of two sites (steps 6
+and 7).
+
+The pinned APBS 3.4.1 Linux release installed and completed one substitution on
+lysozyme. CUDA, Amber PBSA, Amber minimization, external GROMACS execution,
+MODELLER and ESMFold2 were not exercised for these changes. Python 3.15 is
+excluded: with the OpenMM 8.7 beta on Linux, PDBFixer 1.12 fails when it repairs
+missing atoms, and the macOS wheel does not import.
+
+`validation/latest.json` records the source hashes of the 21 October build and
+does not describe the files changed since.
+
+## Initial validation - 21 October 2026
 
 Tests use short peptides, synthetic systems and the initial 585-residue HSA model. No HSA production was submitted
 or restarted. Original structures and accepted fitted RESP libraries were

@@ -101,6 +101,14 @@ every custom CMAP context.
 The fitted residue templates distributed with the package are distinct from
 the per-system OFF export. Format conversion never refits their charge sets.
 
+## Settings and intermediate steps
+
+`run.toml` at the root of the series holds the resolved settings in readable
+form; `cationize-protein run --config series/run.toml` resumes the same run.
+Intermediate substitutions under `internal/steps/` keep their structures and
+audits. Parameter exports are written only for steps that match a requested
+percentage unless `--export-every-step` is set.
+
 ## Individual residue libraries
 
 Every run copies the validated custom library once into `residue_templates/`

@@ -16,9 +16,10 @@
 ## Install
 
 The core installation is self-contained and includes **OpenMM**, **PDBFixer**,
-**PROPKA**, **ParmEd**, the screened-Coulomb electrostatic solver, and the
-validated **ff14SB / ff19SB / ff99SBildn** residue libraries. Python 3.12 is
-recommended ([full installation guide](../docs/INSTALL.md)).
+**PROPKA**, **ParmEd**, the screened-Coulomb electrostatic solver and the
+fitted residue library with **ff14SB / ff19SB / ff99SBildn** profiles
+([validation scope](../docs/VALIDATION.md)). Python 3.11 to 3.14 is supported
+and 3.12 recommended ([full installation guide](../docs/INSTALL.md)).
 
 ```sh
 # Option A: Python with a local venv
@@ -272,6 +273,9 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 | `--topology` | Start from an existing protein-only topology instead of a PDB: Amber (`.parm7`/`.prmtop`), GROMACS (`.top`), CHARMM (`.psf`) or OpenMM (`.xml`) (requires `--coordinates`). | Not used |
 | `--coordinates` | Coordinates matching `--topology`: Amber (`.rst7`/`.inpcrd`), GROMACS (`.gro`), CHARMM (`.crd`/`.pdb`) or OpenMM (`state.json`/`.pdb`). | Required with `--topology` |
 | `--output` | New output directory, or the same verified run to resume. | Required |
+| `--config` | TOML settings file; explicit flags override it. | Not used |
+| `--init-config` | Write an annotated TOML template to a new file and exit. | Not used |
+| `--write-config` | Also save the resolved settings to a new TOML file. Every run keeps a copy as `OUTPUT/run.toml`. | Not used |
 | `--percentages` | Saved cumulative levels (0–100); baseline 0% is always saved. | `25 50 75 100` |
 | `--engine` | Minimizer: `openmm`, `amber`, `sander` or `pmemd`. | `openmm`* |
 | `--engine-executable` | Path to serial `sander` or `pmemd`. | Search `AMBERHOME` and `PATH` |
@@ -284,7 +288,7 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 | `--probe-radius` | Positive probe Lennard-Jones half-Rmin in Å. | `1.369` Å |
 | `--parameters` | Custom validated residue library directory. | Bundled library |
 
-*Omitted engine, solver and force field are prompted in interactive terminals.
+*Omitted engine, solver and force field are prompted in interactive terminals, except with `--config`.
 
 </details>
 
@@ -313,14 +317,16 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 
 | Flag | Purpose | Default |
 |---|---|---|
-| `--platform` | OpenMM platform: `CPU`, `Reference`, `CUDA` or `OpenCL`. | `CPU` |
+| `--platform` | OpenMM platform: `CPU`, `auto` (a working CUDA, else OpenCL, else CPU), `CUDA`, `OpenCL` or `Reference`. GPU runs are not bit-for-bit reproducible. | `CPU` |
+| `--threads` | OpenMM CPU threads. More than one is faster and not bit-for-bit reproducible. | `1` |
+| `--export-every-step` | Export and validate parameters at every substitution, not only at saved percentages. | Off |
 | `--temperature` | Temperature of the electrostatic calculation (K). | `298` K |
 | `--solute-dielectric` | Protein interior dielectric for PB. | `2` |
 | `--solvent-dielectric` | Solvent dielectric for electrostatics. | `78.5` |
 | `--salt` | Monovalent salt concentration for potential ranking (M). | `0.15` M |
 | `--pb-ion-radius` | Electrolyte ion radius for PB (Å). | `2` Å |
 | `--pb-spacing` | Maximum fine-grid spacing for PB (Å). | `0.75` Å |
-| `--sampling-spacing` / `--grid-spacing` | Spacing of the local candidate probe lattice (Å). | `1` Å |
+| `--sampling-spacing` (alias `--grid-spacing`) | Spacing of the local candidate probe lattice (Å). | `1` Å |
 | `--sphere-radius` | Radius of candidate sampling spheres around carboxyl oxygens (Å). | `5` Å |
 | `--pbsa-nonlinear` | Use nonlinear PBSA (requires `--solver pbsa`). | Off (linear ICCG) |
 | `--keep-maps` | Keep potential DX maps produced at each APBS step. | Off |
