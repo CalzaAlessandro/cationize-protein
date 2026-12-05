@@ -43,9 +43,17 @@ linear PBSA on crambin and lysozyme; APBS 3.4.1 from the pinned
 release on crambin and lysozyme; MODELLER rebuilding one deleted crambin
 residue; ESMFold2-Fast predicting crambin on a CPU node (167 s); each followed
 by preparation and one substitution. CUDA ran on an NVIDIA L40S for nine
-structures of 46 to 2,051 residues. `pmemd`, Gaussian/RESP development and
-production molecular dynamics were not exercised. Nonlinear PBSA on lysozyme
+structures of 46 to 2,051 residues. Gaussian/RESP development, the Conda route
+and production molecular dynamics were not exercised. Nonlinear PBSA on lysozyme
 did not finish within the one-hour solver limit and remains unqualified.
+
+With the licensed Amber 24/AmberTools 25 installation on the cluster, serial
+`sander` and `pmemd` read the exports of HSA at 100% (27,453 dihedral types) and
+of the α-hemolysin heptamer (85,064). Their vacuum energies agreed with each
+other and differed from OpenMM by −26.6 and +9.8 kJ/mol, about 4 × 10⁻⁵ of the
+total. One crambin substitution completed with `--engine pmemd` and with
+`--engine sander` after clearing the `PYTHONPATH` set by the Amber module.
+`install.py --with-apbs` completed on a Linux compute node.
 
 Python 3.15 is excluded: with the OpenMM 8.7 beta on Linux, PDBFixer 1.12 fails
 when it repairs missing atoms, and the macOS wheel does not import.
