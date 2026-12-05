@@ -162,18 +162,21 @@ cationize-protein run --pdb prepared/protein.pdb --output series --platform auto
 cationize-protein run --pdb prepared/protein.pdb --output series --threads 8
 ```
 
-Measured on an Apple M3 Pro GPU (OpenCL), December 2026:
+Wall time for the baseline plus one substitution, December 2026:
 
-| System | Residues | Atoms | Baseline + 1 substitution | Disk per saved level |
-|---|---|---|---|---|
-| Crambin (1CRN) | 46 | 642 | 4 s | 6 MB |
-| Lysozyme (1AKI) | 129 | 1,960 | 9 s | 17 MB |
-| HSA (1N5U) | 585 | 9,228 | 46 s | 80 MB |
-| IgG (1IGT) | 1,316 | 20,149 | 2.6 min | 180 MB |
-| α-Hemolysin heptamer (7AHL) | 2,051 | 32,305 | 5.6 min | 290 MB |
+| System | Residues | Atoms | Apple M3 Pro (OpenCL) | NVIDIA L40S (CUDA) | Disk per saved level |
+|---|---|---|---|---|---|
+| Crambin (1CRN) | 46 | 642 | 4 s | 11 s | 6 MB |
+| Lysozyme (1AKI) | 129 | 1,960 | 9 s | 15 s | 17 MB |
+| HSA (1N5U) | 585 | 9,228 | 46 s | 57 s | 80 MB |
+| IgG (1IGT) | 1,316 | 20,149 | 2.6 min | 2.8 min | 180 MB |
+| α-Hemolysin heptamer (7AHL) | 2,051 | 32,305 | 5.6 min | 5.8 min | 290 MB |
 
-The complete HSA series (99 substitutions, five saved levels) took 20 minutes
-and 5.2 GB on the same machine.
+One force evaluation for HSA took 0.95 ms on the L40S and 19.5 ms on the M3 Pro.
+The end-to-end times are close because parameter assignment, exports and PROPKA
+run on the CPU, and the cluster wrote to a network home folder. The complete HSA
+series (99 substitutions, five saved levels) took 20 minutes and 5.2 GB on the
+M3 Pro.
 
 On the CPU, one GBn2 force evaluation for HSA took 17.8 s with one thread and
 1.1 s with 16 threads on an AMD EPYC 9754, so use `--threads` when there is no GPU.

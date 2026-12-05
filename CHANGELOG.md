@@ -24,6 +24,9 @@
 
 ### Fixed
 
+- Solver and engine time limits are reported as errors instead of a traceback.
+- GROMACS export with ff19SB failed beyond single-residue CMAP cases.
+- PBSA overflowed its parameter tables on proteins.
 - OpenMM is capped below 8.7, whose beta breaks missing-atom repair in PDBFixer 1.12.
 - Python 3.14: PROPKA 3.5.1 failed while reading its parameters.
 
