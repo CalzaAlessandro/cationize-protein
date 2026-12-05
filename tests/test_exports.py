@@ -180,6 +180,46 @@ class PhysicalRoundTripTests(unittest.TestCase):
             self.assertEqual(len(parameters['cmap_terms']),1)
             self.assertEqual(len(parameters['cmap_maps'][0]['grid_kcal_mol']),16)
 
+    def test_gromacs_keeps_distinct_cmap_grids_on_identical_atom_types(self):
+        """ff19SB has one grid per residue type; ParmEd's generic types must not merge them."""
+        import numpy as np
+        import parmed as pmd
+        import openmm as mm
+        from openmm import unit
+        from cationize_protein.exports import export_system
+        structure = pmd.Structure()
+        for i in range(6):
+            structure.add_atom(pmd.Atom(name='C'+str(i), atomic_number=6, mass=12.), 'TST', 1)
+        for i in range(5):
+            structure.bonds.append(pmd.Bond(structure.atoms[i], structure.atoms[i+1]))
+        xyz = np.array([[0.,0.,0.], [1.5,.1,0.], [2.5,1.2,.2], [3.9,1.1,.8], [4.6,2.3,1.1], [6.0,2.4,1.9]])
+        system = mm.System()
+        for _ in structure.atoms: system.addParticle(12.)
+        bonds = mm.HarmonicBondForce()
+        for i in range(5): bonds.addBond(i,i+1,.15,200000.)
+        system.addForce(bonds)
+        angles = mm.HarmonicAngleForce()
+        for i in range(4): angles.addAngle(i,i+1,i+2,1.9,400.)
+        system.addForce(angles)
+        torsions = mm.PeriodicTorsionForce()
+        for i in range(3): torsions.addTorsion(i,i+1,i+2,i+3,3,.2,2.)
+        system.addForce(torsions)
+        nb = mm.NonbondedForce()
+        for q in [.1,-.1,.1,-.1,.1,-.1]: nb.addParticle(q,.32,.4)
+        nb.createExceptionsFromBonds([(i,i+1) for i in range(5)], 1/1.2,.5)
+        system.addForce(nb)
+        cmap = mm.CMAPTorsionForce()
+        first = cmap.addMap(4, [float(i) for i in range(16)])
+        second = cmap.addMap(4, [float(15-i)*2 for i in range(16)])
+        cmap.addTorsion(first,0,1,2,3,1,2,3,4); cmap.addTorsion(second,1,2,3,4,2,3,4,5)
+        system.addForce(cmap)
+        typed = pmd.openmm.load_topology(structure.topology, system, xyz=xyz*unit.angstrom)
+        typed._cationize_system = system
+        with tempfile.TemporaryDirectory() as d:
+            record = export_system(typed, d, formats=('gromacs',), force_field='ff19SB')
+            self.assertTrue(record['exports']['gromacs']['validation']['passed'])
+            self.assertEqual(record['exports']['gromacs']['validation']['cmap_terms'], 2)
+
     def test_zero_epsilon_particle_sigma_is_physically_irrelevant_in_roundtrip(self):
         import parmed as pmd
         from openmm import unit

@@ -57,6 +57,26 @@ def pbsa_input(*,temperature_K,salt_M,spacing_A,solute_dielectric,solvent_dielec
 
 
 
+def merge_bonded_types(structure):
+    """Share one type between identical bonded terms.
+
+    Structures assigned by OpenMM carry almost one dihedral type per torsion,
+    which overflows PBSA's parameter table on proteins of ordinary size.
+    """
+    for table, terms, fields in ((structure.bond_types, structure.bonds, ('k','req')),
+                                 (structure.angle_types, structure.angles, ('k','theteq')),
+                                 (structure.dihedral_types, structure.dihedrals, ('phi_k','per','phase','scee','scnb'))):
+        unique = {}
+        for term in terms:
+            key = tuple(float(getattr(term.type, name)) for name in fields)
+            term.type = unique.setdefault(key, term.type)
+        kept = {id(value) for value in unique.values()}
+        for index in range(len(table)-1, -1, -1):
+            if id(table[index]) not in kept: del table[index]
+        table.claim()
+    structure.remake_parm()
+
+
 def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonlinear=False):
     import parmed as pmd
     from .dependencies import external_program_environment
@@ -66,6 +86,7 @@ def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonl
     # PBSA consumes charges, coordinates and intrinsic radii from this dedicated
     # input. Round-trip them rather than letting PBSA infer standard radii.
     amber=pmd.amber.AmberParm.from_structure(structure)
+    merge_bonded_types(amber)
     top,rst=out/'protein.parm7',out/'protein.rst7'
     amber.save(str(top),overwrite=False);amber.save(str(rst),format='rst7',overwrite=False)
     restored=pmd.load_file(str(top),xyz=str(rst))

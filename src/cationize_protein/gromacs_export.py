@@ -6,6 +6,25 @@ import io
 from pathlib import Path
 
 
+def _separate_cmap_types(structure):
+    """GROMACS selects a CMAP grid by five atom types.
+
+    ParmEd's types are shared between residues, so ff19SB grids that differ only
+    by residue would collapse into one. Give each grid its own alpha-carbon type;
+    Lennard-Jones values are unchanged and bonded terms are written inline.
+    """
+    grids={}
+    for term in structure.cmaps:
+        grid=(term.type.resolution,)+tuple(float(value) for value in term.type.grid)
+        index=grids.setdefault(grid,len(grids))
+        atom=term.atom3
+        if index and not atom.type.endswith(f'_M{index}'):  # The first grid keeps the original name.
+            atom.atom_type=copy.copy(atom.atom_type)
+            atom.atom_type.name=atom.type=f'{atom.type}_M{index}'
+            if atom.atom_type._bond_type is not None:
+                atom.atom_type._bond_type=atom.type
+
+
 def write_gromacs(structure, directory):
     """Write global parameters, molecular definitions, system and coordinates.
 
@@ -25,6 +44,7 @@ def write_gromacs(structure, directory):
         atom.atom_type.name=atom.type
         if atom.atom_type._bond_type is not None:
             atom.atom_type._bond_type='CP_'+atom.atom_type._bond_type
+    _separate_cmap_types(isolated)
     topology=pmd.gromacs.GromacsTopologyFile.from_structure(isolated)
     top=io.StringIO()
     molecule=io.StringIO()
