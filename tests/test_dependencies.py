@@ -48,6 +48,26 @@ class DependencyTests(unittest.TestCase):
             self.assertIn('Selected workflow dependencies are available.',output.getvalue())
             self.assertFalse((root/'.tools').exists())
 
+    def test_unavailable_apbs_does_not_fail_the_python_installation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); environment=root/'.venv'; environment.mkdir()
+            python=Path(self.supported_python())
+            probe={'executable':str(python),'usable':True,'packages':{
+                name:{'satisfies':True,'version':spec[1],'minimum':spec[1]}
+                for name,spec in deps.PYTHON_PACKAGES.items()}}
+            with patch.object(deps,'ensure_environment',return_value=python), \
+                 patch.object(deps,'install_python_package',return_value=None), \
+                 patch.object(deps,'_python_probe',return_value=probe), \
+                 patch.object(deps,'_force_field_report',return_value={name:{'supported':True} for name in deps.FORCE_FIELDS}), \
+                 patch.object(deps,'find_executable',return_value=None), \
+                 patch.object(deps,'install_apbs',side_effect=deps.DependencyError('No pinned official APBS binary for this platform')), \
+                 contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()) as errors:
+                code=deps.installer_main(['--with-apbs'], root=root)
+            self.assertEqual(code, 0)
+            self.assertTrue((environment/'cationize-protein-settings.json').is_file())
+            self.assertIn('APBS was not installed', errors.getvalue())
+            self.assertIn('APBS was not installed', output.getvalue())
+
     def test_gromacs_is_detected_again_after_a_later_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); environment={'PATH':str(root)}

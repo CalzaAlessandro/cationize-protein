@@ -24,6 +24,8 @@
 
 ### Fixed
 
+- `install.py --with-apbs` keeps a successful installation when no APBS build
+  exists for the platform.
 - Solver and engine time limits are reported as errors instead of a traceback.
 - GROMACS export with ff19SB failed beyond single-residue CMAP cases.
 - PBSA overflowed its parameter tables on proteins.

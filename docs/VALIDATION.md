@@ -2,7 +2,7 @@
 
 ## Maintenance changes - 5 December 2026
 
-The test suite (285 tests) and the bundled quickstart passed with Python 3.11,
+The test suite (286 tests) and the bundled quickstart passed with Python 3.11,
 3.12, 3.13 and 3.14 on macOS arm64 and on Linux x86_64 (Ubuntu 24.04).
 
 Equivalence was checked on one CPU thread against the previous code with only

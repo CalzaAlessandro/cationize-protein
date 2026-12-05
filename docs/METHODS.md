@@ -78,9 +78,13 @@ local potential ranks first; deterministic identifiers break exact ties.
 Exact ties are common: carboxyl groups closer than two sampling radii share grid
 points, so their minima can coincide. The log and `ranking.json`
 (`tied_at_top`) report these cases; the identifier order still selects the site.
-The lattice is also fixed in the coordinate frame, so a rigidly rotated input
-can rank similar sites differently. Check the sensitivity of any conclusion that
-depends on the order of intermediate substitutions.
+The lattice is also fixed in the coordinate frame. In a prototype study of the
+first 93 substitutions of an HSA series with screened Coulomb, the selected site
+was unchanged in 149 of 279 rigid rotations and in 43 of 93 decisions when the
+spacing was halved to 0.5 Å. The composition of intermediate levels is therefore
+not converged with respect to the lattice; the 0 and 100% compositions do not
+depend on it. APBS and PBSA use the same selection step and were not tested this
+way.
 
 New hydrogens and missing heavy atoms are placed with a fixed random seed on the
 OpenMM Reference platform, so preparation and the initial structure repeat

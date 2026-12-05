@@ -475,11 +475,19 @@ def installer_main(argv: list[str] | None = None, *, root: Path) -> int:
             if not args.json:
                 print("Installing missing Python requirements in the private environment...", flush=True)
             install_python_package(root, python)
+            apbs_issue = None
             if args.with_apbs and not (root / ".tools" / "apbs").exists():
-                install_apbs(root)
+                try:
+                    install_apbs(root)
+                except DependencyError as exc:
+                    # APBS is optional: keep the completed Python installation and say why it is missing.
+                    apbs_issue = f"APBS was not installed: {exc}"
+                    print(apbs_issue, file=sys.stderr)
             report = inspect_dependencies(root, python, engine=engine, solver=solver, force_field=force_field)
             report["environment"] = {"target": str(target), "exists": True}
             report['installation_complete'] = bool(report['capabilities']['runtime']['available'])
+            if apbs_issue:
+                report['installation_issue'] = apbs_issue
             (target / "cationize-protein-settings.json").write_text(json.dumps({
                 "schema_version": 1, "engine": engine, "solver": solver, "force_field": force_field,
                 "project_root": str(root), "executables": report["executables"],

@@ -214,8 +214,11 @@ coordinates.
 - **Close carboxyl groups can tie.** Their sampling spheres overlap, so they can
   share one potential minimum. The identifier order then decides. The log and
   `ranking.json` list the tied sites.
-- **The grid is fixed in space.** Rotating the same input can change which of
-  several similar sites ranks first.
+- **The site order depends on the grid.** The score is the lowest potential on a
+  1 Å lattice fixed in space. Along the HSA series, rigid rotations kept the same
+  site in 149 of 279 trials, and a 0.5 Å lattice agreed in 43 of 93 decisions
+  (screened Coulomb). Do not read the order of intermediate substitutions as a
+  converged result.
 - **Parameters are preliminary.** The 32 residue states carry fitted RESP charges
   with transferred bonded terms ([methods](docs/METHODS.md),
   [validation](docs/VALIDATION.md)).
