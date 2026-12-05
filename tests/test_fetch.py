@@ -113,4 +113,28 @@ class FetchTests(unittest.TestCase):
             self.assertIn('ENGINEERED MUTATION',(dest/'pdb_mutations.csv').read_text())
             self.assertIn('M12L',(dest/'pdb_candidates.csv').read_text())
 
+    def test_inactive_mapped_uniprot_entry_keeps_the_requested_pdb(self):
+        module=self.module()
+        pdb_bytes=(b'DBREF  1UBQ A    1    76  UNP    P62988   UBIQ_HUMAN       1     76\n'
+                   + (ROOT/'examples/pdb_checks/reference_peptide.pdb').read_bytes())
+        inactive=json.dumps({'entryType':'Inactive','primaryAccession':'P62988',
+            'inactiveReason':{'inactiveReasonType':'DEMERGED','mergeDemergeTo':['P0CG47']}}).encode()
+        def fake_download(url):
+            return pdb_bytes if url.endswith('.pdb') else inactive
+        with tempfile.TemporaryDirectory() as tmp, patch.object(module,'download',side_effect=fake_download):
+            dest=Path(tmp)/'fetch';result=module.fetch(dest,pdb_id='1UBQ')
+            self.assertEqual((dest/'1UBQ.pdb').read_bytes(),pdb_bytes)
+            self.assertIsNone(result['uniprot_id'])
+            self.assertFalse((dest/'uniprot.json').exists())
+            self.assertIn('P0CG47',' '.join(result['messages']))
+            explicit=Path(tmp)/'explicit'
+            with self.assertRaisesRegex(ValueError,'inactive'):
+                module.fetch(explicit,pdb_id='1UBQ',uniprot_id='P62988')
+            self.assertFalse(explicit.exists())
 
+    def test_interrupted_metadata_reply_is_reported_and_does_not_abort(self):
+        from http.client import IncompleteRead
+        module=self.module();errors=[]
+        with patch.object(module,'urlopen',side_effect=IncompleteRead(b'')):
+            self.assertEqual(module._rcsb_pdb_metadata(['1AKI'],errors=errors),{})
+        self.assertIn('IncompleteRead',errors[0])

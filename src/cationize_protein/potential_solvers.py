@@ -5,7 +5,6 @@ implementation, while screened Coulomb is a uniform-dielectric approximation
 without a protein/solvent interface or reaction field.
 """
 from dataclasses import asdict
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,7 +12,9 @@ import shutil
 import subprocess
 import time
 import numpy as np
+from scipy.spatial.distance import cdist
 from .electrostatics import run_apbs, read_dx, APBSError
+from ._hashing import sha256_file as _sha
 
 
 def screened_coulomb(coordinates, charges, points, *, temperature_K=298., dielectric=78.5, salt_M=.15):
@@ -27,9 +28,12 @@ def screened_coulomb(coordinates, charges, points, *, temperature_K=298., dielec
     kappa_A = np.sqrt(2*e*e*na*1000*salt_M/(eps0*dielectric*kb*temperature_K))*1e-10
     result = np.empty(len(points))
     for offset in range(0,len(points),256):
-        r=np.linalg.norm(points[offset:offset+256,None,:]-xyz[None,:,:],axis=2)
+        r=cdist(points[offset:offset+256],xyz)
         if np.any(r<1e-10):raise ValueError('A sample point coincides with an atomic charge')
-        result[offset:offset+256]=bjerrum_A*((np.exp(-kappa_A*r)/r)@q)
+        screened=r*-kappa_A
+        np.exp(screened,out=screened)
+        screened/=r
+        result[offset:offset+256]=bjerrum_A*(screened@q)
     return result
 
 
@@ -51,7 +55,6 @@ def pbsa_input(*,temperature_K,salt_M,spacing_A,solute_dielectric,solvent_dielec
 '''
 
 
-def _sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonlinear=False):
@@ -100,7 +103,6 @@ def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonl
 def solve(structure, info, grid, out, config, *, solver='apbs', keep_map=False, provenance=None,pbsa_nonlinear=False):
     out=Path(out)
     if solver=='apbs':
-        from .dependencies import external_program_environment
         return run_apbs(info.coordinates,info.charges_e,info.pb_radii_A,grid.points,out,config,
             atom_names=[a.name for a in info.atoms],residue_names=[a.residue_name for a in info.atoms],
             residue_numbers=[a.residue_ordinal for a in info.atoms],provenance=provenance,keep_map=keep_map)

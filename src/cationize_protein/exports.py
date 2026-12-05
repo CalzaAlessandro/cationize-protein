@@ -126,7 +126,6 @@ def export_system(structure, directory, formats=('amber',), force_field='ff14SB'
     profile(force_field)
     import parmed as pmd
     from openmm import XmlSerializer
-    from openmm.app import NoCutoff
     system = _physical_system(structure)
     # Capture the physical source independently of all writers.
     typed = pmd.openmm.load_topology(structure.topology,system,xyz=np.asarray(structure.coordinates))

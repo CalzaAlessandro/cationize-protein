@@ -54,12 +54,16 @@ def parser():
     doctor=subcommands.add_parser('doctor',help='Report Python dependencies and optional external programs')
     doctor.add_argument('--json',action='store_true',help='Print the dependency report as JSON; write no files')
     execute = subcommands.add_parser('run', help='Create or automatically resume a verified progressive run')
-    source = execute.add_mutually_exclusive_group(required=True)
+    command.run_parser = execute
+    execute.add_argument('--config', type=Path, help='TOML settings file; explicit flags override it')
+    execute.add_argument('--init-config', type=Path, metavar='PATH', help='Write an annotated TOML template to a new file and exit')
+    execute.add_argument('--write-config', type=Path, metavar='PATH', help='Also save the resolved settings of this run to a new TOML file')
+    source = execute.add_mutually_exclusive_group()
     source.add_argument('--topology', type=Path, help='Prepared protein-only topology: Amber (.parm7/.prmtop), GROMACS (.top), CHARMM (.psf) or OpenMM (.xml)')
     source.add_argument('--pdb', type=Path, help='Native PDB with complete heavy atoms and explicit histidine states')
     execute.add_argument('--coordinates', type=Path, help='Coordinates matching --topology (.rst7/.inpcrd, .gro, .crd/.pdb or state.json), required with --topology')
     execute.add_argument('--parameters', type=Path, default=default_parameters(), help='Residue libraries; default: bundled validated library')
-    execute.add_argument('--output', type=Path, required=True, help='New output directory or the same verified run to resume')
+    execute.add_argument('--output', type=Path, help='New output directory or the same verified run to resume')
     execute.add_argument('--probe-radius', type=float, default=DEFAULT_PROBE_RADIUS_A,
                          help='Na probe Lennard-Jones half-Rmin in Å (default: 1.369, HSA reference model); distinct from PB ion radius')
     execute.add_argument('--percentages', nargs='+', default=['25', '50', '75', '100'],
@@ -80,9 +84,14 @@ def parser():
     execute.add_argument('--salt', type=float, default=.15, help='PB ranking: symmetric monovalent salt concentration in M; minimization uses unscreened GBn2')
     execute.add_argument('--pb-ion-radius', type=float, default=2., help='PB electrolyte ion radius in Å')
     execute.add_argument('--pb-spacing', type=float, default=.75, help='Maximum fine-grid spacing in Å')
-    execute.add_argument('--sampling-spacing', type=float, default=1., help='Local 5 Å sphere lattice spacing in Å')
+    execute.add_argument('--sampling-spacing', '--grid-spacing', type=float, default=1., help='Lattice spacing inside the sampling spheres in Å')
+    execute.add_argument('--sphere-radius', type=float, default=5., help='Radius of the sampling spheres around carboxyl oxygens in Å')
     execute.add_argument('--keep-maps', action='store_true', help='Retain every APBS potential DX map')
-    execute.add_argument('--platform', choices=['CPU', 'Reference', 'CUDA', 'OpenCL'], default='CPU')
+    execute.add_argument('--platform', choices=['CPU', 'auto', 'CUDA', 'OpenCL', 'Reference'], default='CPU',
+                         help='OpenMM platform; auto picks a working GPU (CUDA, then OpenCL). GPU runs are not bit-for-bit reproducible')
+    execute.add_argument('--threads', type=int, default=1, help='OpenMM CPU threads (default: 1, reproducible)')
+    execute.add_argument('--export-every-step', action='store_true',
+                         help='Export and validate parameters at every substitution, not only at saved percentages')
     execute.add_argument('--beam-width', type=int, default=8)
     execute.add_argument('--max-iterations', type=int, default=20000)
     execute.add_argument('--restraint', type=float, default=10., help='Native backbone restraint in kcal/(mol Å²)')
@@ -146,7 +155,7 @@ def run_choices(args, settings, project):
         if value not in _CHOICES[key]:
             raise ValueError(f'Unknown saved {key}: {value!r}')
     pending = [key for key in defaults if getattr(args,key) is None]
-    if not previous and pending and sys.stdin.isatty():
+    if not previous and pending and not getattr(args,'config',None) and sys.stdin.isatty():
         available = _available_choices(args, project)
         labels = {'engine':'Minimization engine', 'solver':'Electrostatic model', 'force_field':'Protein force field'}
         print('\nChoose the scientific settings for this run. Enter accepts the displayed default.')
@@ -170,6 +179,44 @@ def run_choices(args, settings, project):
                 raise ValueError(f'{value} is unavailable; install it or explicitly choose another available option')
             selected[key] = value
     return selected
+
+
+def _run_arguments(command, argv, args):
+    """Merge a TOML file under the explicit flags and check the required inputs."""
+    if args.config is not None:
+        from .config import load_config
+        run_parser = command.run_parser
+        choices = {action.dest: tuple(action.choices) for action in run_parser._actions if action.choices}
+        choices.update(force_field=_CHOICES['force_field'], protonation=('propka', 'fixed'))
+        try:
+            values = load_config(args.config, choices)
+        except (OSError, ValueError) as exc:
+            command.error(str(exc))
+        # A structure named on the command line replaces the one in the file.
+        if args.pdb is not None:
+            for key in ('pdb', 'topology', 'coordinates'):
+                values.pop(key, None)
+        elif args.topology is not None:
+            values.pop('pdb', None)
+        run_parser.set_defaults(**values)
+        args = command.parse_args(argv)
+    if (args.pdb is None) == (args.topology is None):
+        command.error('supply exactly one of --pdb or --topology (or set it in --config)')
+    if args.output is None:
+        command.error('--output is required (or set output.directory in --config)')
+    return args
+
+
+def _resolve_platform(requested, output):
+    if requested != 'auto':
+        return requested
+    marker = Path(output)/'RUN.json'
+    if marker.is_file():
+        return json.loads(marker.read_text()).get('platform', 'CPU')
+    from .minimization import fastest_platform
+    chosen = fastest_platform()
+    LOG.info('Platform auto selected %s', chosen)
+    return chosen
 
 
 def main(argv=None):
@@ -237,6 +284,20 @@ def main(argv=None):
             return 1
         logging.info('Parameterization complete: %s', ', '.join(result['completed']))
         return 0
+    if args.init_config is not None:
+        from .config import render_config, write_new
+        defaults = vars(command.parse_args(['run']))
+        defaults.update(pdb=None, parameters=None, output=None, engine='openmm', solver='coulomb', force_field='ff14SB',
+                        percentages=['25', '50', '75', '100'])
+        text = render_config(defaults).replace('# pdb =', 'pdb = "prepared/protein.pdb"', 1)
+        text = text.replace('# directory =', 'directory = "series"', 1)
+        try:
+            write_new(args.init_config, text)
+        except OSError as exc:
+            command.error(str(exc))
+        print(f'Configuration template: {args.init_config}')
+        return 0
+    args = _run_arguments(command, argv, args)
     if args.topology is not None and args.coordinates is None:
         command.error('--coordinates is required with --topology')
     if args.pdb is not None and args.coordinates is not None:
@@ -258,8 +319,9 @@ def main(argv=None):
             binary=binary or find_executable(solver,project)
             saved=settings.get('executables',{}).get(solver)
             if not binary and saved and Path(saved).is_file():binary=saved
-            if not binary:raise ValueError(f'{solver.upper()} was not found; run install.py or provide --{solver} /path/to/{solver}')
+            if not binary:raise ValueError(f'{solver.upper()} was not found; install it separately (docs/OPTIONAL_SOFTWARE.md) or provide --{solver} /path/to/{solver}')
         formats=tuple(dict.fromkeys(args.formats+(['amber'] if args.export_amber else [])))
+        platform=_resolve_platform(args.platform,args.output) if engine=='openmm' else 'CPU'
         apbs = APBSConfig(executable=binary, temperature_K=args.temperature,
                           solute_dielectric=args.solute_dielectric, solvent_dielectric=args.solvent_dielectric,
                           salt_M=args.salt, ion_radius_A=args.pb_ion_radius, spacing_A=args.pb_spacing)
@@ -268,13 +330,29 @@ def main(argv=None):
                                 topology_path=args.topology, coordinates_path=args.coordinates,
                                 pdb_path=args.pdb, percentages=tuple(args.percentages),
                                 sampling_spacing_A=args.sampling_spacing, keep_maps=args.keep_maps,
-                                platform=args.platform, beam_width=args.beam_width,
+                                platform=platform, beam_width=args.beam_width,
+                                sphere_radius_A=args.sphere_radius, threads=args.threads,
+                                export_every_step=args.export_every_step,
                                 max_iterations=args.max_iterations, restraint_kcal_A2=args.restraint,
                                 tolerance_kcal_A=args.tolerance,export_amber=args.export_amber,
                                 force_field=field,engine=engine,engine_executable=args.engine_executable,
                                 solver=solver,pbsa_nonlinear=args.pbsa_nonlinear,
                                 protonation=args.protonation,pH=args.ph,formats=formats)
-        result = run(config)
+        from .config import render_config, write_new
+        resolved = dict(vars(args), engine=engine, solver=solver, force_field=field, platform=platform,
+                        formats=list(formats))
+        if solver != 'coulomb':
+            resolved[solver] = binary
+        settings_text = render_config(resolved)
+        if args.write_config is not None:
+            write_new(args.write_config, settings_text)
+        try:
+            result = run(config)
+        finally:
+            # Keep a readable copy of the settings next to every committed run.
+            output = Path(args.output)
+            if (output/'RUN.json').is_file() and not (output/'run.toml').exists():
+                write_new(output/'run.toml', settings_text)
     except (ValueError, RuntimeError, OSError, ImportError) as exc:
         logging.error('%s', exc)
         return 1

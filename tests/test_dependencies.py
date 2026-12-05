@@ -62,7 +62,7 @@ class DependencyTests(unittest.TestCase):
         try:
             return deps._select_python(None)
         except deps.DependencyError:
-            self.skipTest('No supported Python 3.10-3.14 available for a real venv test')
+            self.skipTest('No supported Python 3.11-3.14 available for a real venv test')
 
     def test_python_discovery_prefers_supported_named_interpreters(self):
         versions = {'/available/python3.13': [3, 13, 1], '/available/python3.11': [3, 11, 9],
@@ -83,7 +83,7 @@ class DependencyTests(unittest.TestCase):
             with patch.object(deps.subprocess, 'run', return_value=result), contextlib.redirect_stdout(output):
                 code = deps.installer_main(['--python', bad, '--json'], root=root)
             self.assertEqual(code, 1)
-            self.assertIn('3.10', json.loads(output.getvalue())['error'])
+            self.assertIn('3.11', json.loads(output.getvalue())['error'])
             self.assertEqual(list(root.iterdir()), [])
 
     def test_relative_path_executables_remain_usable_after_working_directory_changes(self):
@@ -310,6 +310,26 @@ class DependencyTests(unittest.TestCase):
             self.assertTrue(os.access(destination / 'bin/apbs', os.X_OK))
             self.assertEqual((destination / 'share/data.txt').read_text(), 'needed companion file')
             self.assertFalse((destination / 'bundle').exists())
+
+    def test_archive_accepts_repeated_directory_entries_but_not_repeated_files(self):
+        import warnings
+        with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)  # zipfile warns about the deliberate duplicates
+            root = Path(tmp)
+            for label, repeated in [('dirs', 'bundle/bin/'), ('files', 'bundle/bin/apbs')]:
+                archive = root / (label + '.zip')
+                with zipfile.ZipFile(archive, 'w') as stream:
+                    stream.writestr('bundle/bin/', '')
+                    stream.writestr('bundle/bin/apbs', 'binary')
+                    stream.writestr(repeated, '')
+                destination = root / label
+                if label == 'dirs':
+                    deps.extract_apbs_archive(archive, destination, 'bundle')
+                    self.assertEqual((destination / 'bin/apbs').read_text(), 'binary')
+                else:
+                    with self.assertRaises(deps.DependencyError):
+                        deps.extract_apbs_archive(archive, destination, 'bundle')
+                    self.assertFalse(destination.exists())
 
     def test_check_from_copied_folder_is_readonly_and_uses_script_location(self):
         with tempfile.TemporaryDirectory() as tmp:

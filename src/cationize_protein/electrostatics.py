@@ -20,6 +20,8 @@ import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 from scipy.spatial import cKDTree
 
+from ._hashing import sha256_file as _sha_file
+
 
 class APBSError(RuntimeError):
     """APBS execution or convergence validation failed; logs remain available."""
@@ -280,14 +282,6 @@ def read_dx(path: str | Path, *, max_items: int = 40_000_000) -> DXGrid:
     if counts is None or origin is None or len(deltas) != 3 or items is None:
         raise ValueError('Incomplete DX header')
     return DXGrid(np.asarray(values).reshape(counts), origin, np.asarray(deltas))
-
-
-def _sha_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _sha_array(array) -> str:

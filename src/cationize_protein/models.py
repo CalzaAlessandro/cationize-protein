@@ -2,7 +2,7 @@
 import json,os,hashlib
 from pathlib import Path
 import numpy as np
-from .catalog import templates,by_name
+from .catalog import templates
 from .off import read_units
 
 def amidation_atom_types(atoms,carbon,oxygen):
@@ -14,7 +14,7 @@ def amidation_atom_types(atoms,carbon,oxygen):
 
 def build(spec,units):
  from rdkit import Chem
- from rdkit.Chem import rdDetermineBonds,AllChem
+ from rdkit.Chem import rdDetermineBonds
  atoms=[];edges=[];positions=[]
  def fragment(unit,residue,label,central=False):
   source=units[unit];offset=len(atoms);lut={}

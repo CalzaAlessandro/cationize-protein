@@ -153,6 +153,34 @@ def prepare_input(structure):
     return text,manifest
 
 
+def _describe_bonds(differences,mapping,coordinates,limit=8):
+    """Name the offending atom pairs as residue/chain/original number with their distance."""
+    residues={r['residue_ordinal']:r for r in mapping['residues']}
+    def label(atom):
+        r=residues[atom[0]]
+        return f"{r['source_state']} {r['chain_id']}:{r['original_id']} {atom[1]}"
+    parts=[]
+    for kind in ('extra_bonds','missing_bonds'):
+        for first,second in differences[kind]:
+            distance=math.dist(coordinates[tuple(first)],coordinates[tuple(second)])
+            parts.append(f"{kind.split('_')[0]}: {label(first)} - {label(second)} ({distance:.2f} A)")
+    more=f' (+{len(parts)-limit} more)' if len(parts)>limit else ''
+    return '; '.join(parts[:limit])+more+'.'
+
+
+def _propka_parameters(factory):
+    """Create PROPKA parameters on every supported Python.
+
+    PROPKA 3.5.1 reads ``self.__annotations__``, which Python 3.14 no longer
+    exposes on instances (PEP 649). The upstream fix (jensengroup/propka#202) is
+    unreleased, so supply the class annotations when the attribute is missing.
+    """
+    parameters=factory()
+    if not hasattr(parameters,'__annotations__'):
+        parameters.__annotations__=dict(factory.__annotations__)
+    return parameters
+
+
 def calculate(structure, output_dir, *, pH=7.4, fixed=False):
     """Run the installed PROPKA Python API; fail on unrecognized added amines.
 
@@ -173,6 +201,8 @@ def calculate(structure, output_dir, *, pH=7.4, fixed=False):
     except ImportError as exc:
         raise ImportError('Protonation checks require propka>=3.4,<4 in the project Python environment') from exc
     pdb,mapping=prepare_input(structure)
+    info_atoms={(int(l[22:26]),l[12:16].strip()):(float(l[30:38]),float(l[38:46]),float(l[46:54]))
+                for l in pdb.splitlines() if l.startswith(('ATOM  ','HETATM'))}
     out=Path(output_dir);out.mkdir(parents=True,exist_ok=False)
     inp=out/'input.pdb';inp.write_text(pdb);_json(out/'mapping.json',mapping)
     # Keep the host application's root logging configuration intact.
@@ -181,7 +211,7 @@ def calculate(structure, output_dir, *, pH=7.4, fixed=False):
     logger.addHandler(handler);logger.setLevel(logging.INFO);logger.propagate=False
     try:
         opts=loadOptions((str(inp),'--pH',str(pH)))
-        parameters=read_parameter_file(opts.parameters,Parameters())
+        parameters=read_parameter_file(opts.parameters,_propka_parameters(Parameters))
         with (out/'stdout.txt').open('w') as stdout,contextlib.redirect_stdout(stdout):
             mol=read_molecule_file(str(inp),MolecularContainer(parameters,opts),stream=io.StringIO(pdb))
             if len(mol.conformation_names)!=1:
@@ -199,7 +229,10 @@ def calculate(structure, output_dir, *, pH=7.4, fixed=False):
             if observed!=expected:
                 differences=dict(missing_bonds=sorted(expected-observed),extra_bonds=sorted(observed-expected))
                 _json(out/'graph_mismatch.json',differences)
-                raise ProtonationError(f'PROPKA inferred heavy graph differs: {len(expected-observed)} missing and {len(observed-expected)} extra bonds; see {out / "graph_mismatch.json"}')
+                # The audit folder may be temporary (prepare), so the message itself names the atoms.
+                raise ProtonationError(f'PROPKA inferred heavy graph differs: {len(expected-observed)} missing and {len(observed-expected)} extra bonds. '
+                                       f'{_describe_bonds(differences,mapping,info_atoms)} '
+                                       'Fix the contacts or connectivity in the input structure.')
             amines={(a['residue_ordinal'],a['propka_atom']) for a in mapping['introduced_amines']}
             recognized={(g.atom.res_num,g.atom.name) for g in conf.groups if g.type=='N31' and (g.atom.res_num,g.atom.name) in amines}
             if recognized!=amines:

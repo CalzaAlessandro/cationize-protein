@@ -91,7 +91,7 @@ print(json.dumps(out))
         data = json.loads(result.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
         raise DependencyError("The selected Python is unavailable or failed dependency checks.") from exc
-    data["usable"] = (3, 10) <= tuple(data["version"]) < (3, 15)
+    data["usable"] = (3, 11) <= tuple(data["version"]) < (3, 15)
     for entry in data["packages"].values():
         found = tuple(int(x) for x in re.findall(r"\d+", entry["version"] or "")[:3])
         minimum = tuple(int(x) for x in entry["minimum"].split("."))
@@ -286,7 +286,7 @@ def ensure_environment(root: Path, target: Path, python: str) -> Path:
         _create_venv(python, target)
         probe = _python_probe(_environment_python(target))
         if not probe["usable"] or not probe.get("isolated"):
-            raise DependencyError("New environment is not an isolated supported Python (3.10-3.14).")
+            raise DependencyError("New environment is not an isolated supported Python (3.11-3.14).")
     except (OSError, subprocess.SubprocessError) as exc:
         raise DependencyError("Private environment creation failed; the partial directory was retained for inspection.") from exc
     return _environment_python(target)
@@ -331,8 +331,10 @@ def extract_apbs_archive(archive: Path, destination: Path, bundle: str) -> None:
                     any(p in {"..", ".", ""} for p in raw_parts) or
                     any(p in {"..", ".", ""} for p in parts) or parts[0] != bundle or
                     stat.S_ISLNK(mode) or (stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR)) or
-                    name in seen):
+                    (name in seen and not item.is_dir())):
                 raise DependencyError("APBS archive contains an unsafe path, link or file type.")
+            if name in seen:
+                continue  # The official releases repeat directory entries; files stay unique.
             seen.add(name)
             expanded += item.file_size
             if expanded > 1024 * 1024 * 1024 or len(seen) > 100000:
@@ -409,7 +411,7 @@ def install_apbs(root: Path) -> str:
 
 def _select_python(explicit: str | None) -> str:
     choices = ([explicit] if explicit else
-               [shutil.which(name) for name in ("python3.12", "python3.13", "python3.11", "python3.14", "python3.10")] + [sys.executable])
+               [shutil.which(name) for name in ("python3.12", "python3.13", "python3.11", "python3.14")] + [sys.executable])
     seen = set()
     for candidate in choices:
         if not candidate:
@@ -421,11 +423,11 @@ def _select_python(explicit: str | None) -> str:
         try:
             version = subprocess.run([str(resolved), "-I", "-c", "import sys,json; print(json.dumps(list(sys.version_info[:3])))"],
                                      capture_output=True, text=True, timeout=15)
-            if version.returncode == 0 and (3, 10) <= tuple(json.loads(version.stdout)) < (3, 15):
+            if version.returncode == 0 and (3, 11) <= tuple(json.loads(version.stdout)) < (3, 15):
                 return str(Path(resolved).absolute())
         except (OSError, ValueError, subprocess.TimeoutExpired):
             continue
-    raise DependencyError("A working Python 3.10-3.14 with venv is required for the current OpenMM wheels; Python 3.12 is recommended. Install a compatible Python separately or select it with --python. The installer does not replace system Python.")
+    raise DependencyError("A working Python 3.11-3.14 with venv is required for the current OpenMM wheels; Python 3.12 is recommended. Install a compatible Python separately or select it with --python. The installer does not replace system Python.")
 
 
 def installer_main(argv: list[str] | None = None, *, root: Path) -> int:
@@ -436,6 +438,7 @@ def installer_main(argv: list[str] | None = None, *, root: Path) -> int:
     parser.add_argument("--engine", choices=("openmm", "amber", "pmemd", "sander"), help="Optional saved minimizer preference; choose later at runtime (default: openmm)")
     parser.add_argument("--solver", choices=("apbs", "pbsa", "coulomb"), help="Saved potential preference (default: coulomb, included screened approximation); APBS/PBSA are separate installations")
     parser.add_argument("--force-field", choices=tuple(FORCE_FIELDS), help="Optional saved protein force-field preference; choose later at runtime (default: ff14SB)")
+    parser.add_argument("--with-apbs", action="store_true", help="Also download the pinned official APBS release into .tools/ (x86_64 Linux and macOS)")
     parser.add_argument("--json", action="store_true", help="Emit a machine-readable dependency report")
     args = parser.parse_args(argv)
     root = Path(root).resolve()
@@ -472,6 +475,8 @@ def installer_main(argv: list[str] | None = None, *, root: Path) -> int:
             if not args.json:
                 print("Installing missing Python requirements in the private environment...", flush=True)
             install_python_package(root, python)
+            if args.with_apbs and not (root / ".tools" / "apbs").exists():
+                install_apbs(root)
             report = inspect_dependencies(root, python, engine=engine, solver=solver, force_field=force_field)
             report["environment"] = {"target": str(target), "exists": True}
             report['installation_complete'] = bool(report['capabilities']['runtime']['available'])

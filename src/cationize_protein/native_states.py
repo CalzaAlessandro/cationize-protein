@@ -93,8 +93,9 @@ def apply_native_states(structure, changes, parameters_dir, force_field='ff14SB'
     """
     import numpy as np
     import parmed
-    from openmm import Platform,unit
+    from openmm import unit
     from openmm.app import Modeller,Topology,element
+    from ._placement import reproducible_placement
     from .parameter_assignment import parameterize
     from .protonation import prepare_input
 
@@ -154,7 +155,8 @@ def apply_native_states(structure, changes, parameters_dir, force_field='ff14SB'
                for a in old_residues[ordinal-1].atoms]
     modeller=Modeller(topology,np.asarray(positions)*unit.angstrom)
     modeller.delete(delete)
-    modeller.addHydrogens(forcefield=None,pH=7.4,variants=variants,platform=Platform.getPlatformByName('Reference'))
+    with reproducible_placement() as platform:
+        modeller.addHydrogens(forcefield=None,pH=7.4,variants=variants,platform=platform)
     rebuilt=parmed.openmm.load_topology(modeller.topology,xyz=modeller.positions.value_in_unit(unit.angstrom))
     if len(rebuilt.residues)!=len(old_residues):raise UnsupportedNativeState('Hydrogen rebuilding changed residue membership')
     # Modeller follows the source graph chain order. ProteinTopology ordinals are
