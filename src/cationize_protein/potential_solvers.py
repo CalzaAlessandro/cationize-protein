@@ -98,10 +98,14 @@ def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonl
         spacing_A=config.spacing_A,solute_dielectric=config.solute_dielectric,solvent_dielectric=config.solvent_dielectric,
         ion_radius_A=config.ion_radius_A,fillratio=fillratio,nonlinear=nonlinear))
     started=time.monotonic()
-    with (out/'pbsa.log').open('x') as log:
-        process=subprocess.run([binary,'-O','-i','pbsa.in','-o','pbsa.out','-p','protein.parm7','-c','protein.rst7'],
-            cwd=out,stdout=log,stderr=subprocess.STDOUT,timeout=config.timeout_seconds,
-            env=external_program_environment(binary))
+    try:
+        with (out/'pbsa.log').open('x') as log:
+            process=subprocess.run([binary,'-O','-i','pbsa.in','-o','pbsa.out','-p','protein.parm7','-c','protein.rst7'],
+                cwd=out,stdout=log,stderr=subprocess.STDOUT,timeout=config.timeout_seconds,
+                env=external_program_environment(binary))
+    except subprocess.TimeoutExpired as exc:
+        raise APBSError(f'PBSA exceeded the {config.timeout_seconds:.0f} s solver limit; '
+                        'use linear PBSA, APBS or the screened-Coulomb solver') from exc
     text=(out/'pbsa.log').read_text(errors='replace')+((out/'pbsa.out').read_text(errors='replace') if (out/'pbsa.out').exists() else '')
     if process.returncode or re.search(r'(?im)^\s*(?:fatal|error)(?!\s+tolerance)|failed to converg|not converg|maximum.*iterations.*(?:reached|exceed)',text):
         raise APBSError('PBSA failed or did not converge; inspect pbsa.log/pbsa.out')

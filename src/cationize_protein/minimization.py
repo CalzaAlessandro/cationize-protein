@@ -133,10 +133,13 @@ def minimize(structure,folder,*,force_field='ff14SB',engine='openmm',executable=
     (out/'min.in').write_text(amber_input(info.protected_atoms,restraint=restraint_kcal_A2,
         tolerance=tolerance_kcal_A,max_iterations=max_iterations))
     env=dict(os.environ,OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1',MKL_NUM_THREADS='1')
-    with (out/'engine.log').open('x') as log:
-        result=subprocess.run([binary,'-O','-i','min.in','-o','min.out','-p','protein.parm7',
-            '-c','input.rst7','-ref','reference.rst7','-r','min.rst7','-inf','min.mdinfo'],
-            cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=3600)
+    try:
+        with (out/'engine.log').open('x') as log:
+            result=subprocess.run([binary,'-O','-i','min.in','-o','min.out','-p','protein.parm7',
+                '-c','input.rst7','-ref','reference.rst7','-r','min.rst7','-inf','min.mdinfo'],
+                cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=3600)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError('Amber minimization exceeded the one-hour limit; use --engine openmm') from exc
     if result.returncode:raise RuntimeError('Amber minimization failed; inspect '+str(out/'engine.log'))
     record=parse_amber_minimum((out/'min.out').read_text(),tolerance_kcal_A)
     xyz=np.asarray(parmed.load_file(str(out/'protein.parm7'),xyz=str(out/'min.rst7')).coordinates)

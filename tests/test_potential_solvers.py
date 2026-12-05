@@ -37,3 +37,22 @@ class MergedTypeTests(unittest.TestCase):
   self.assertAlmostEqual(energy(merged),energy(plain),places=6)
   np.testing.assert_array_equal([a.charge for a in merged.atoms],[a.charge for a in plain.atoms])
 
+
+class TimeoutTests(unittest.TestCase):
+ def test_pbsa_time_limit_is_reported_as_a_solver_error(self):
+  import subprocess,sys,tempfile
+  from pathlib import Path
+  from unittest.mock import patch
+  from cationize_protein.electrostatics import APBSConfig,APBSError
+  from cationize_protein.potential_solvers import run_pbsa
+  from cationize_protein.topology import inspect_structure
+  from cationize_protein.workflow import _pdb_structure
+  from cationize_protein.resources import default_parameters
+  peptide=Path(__file__).resolve().parents[1]/'examples/pdb_checks/reference_peptide.pdb'
+  structure,_=_pdb_structure(peptide,default_parameters())
+  with tempfile.TemporaryDirectory() as tmp, \
+       patch('subprocess.run',side_effect=subprocess.TimeoutExpired('pbsa',5)):
+   with self.assertRaisesRegex(APBSError,'solver limit'):
+    run_pbsa(structure,inspect_structure(structure),np.zeros((1,3)),Path(tmp)/'pb',
+             APBSConfig(executable=sys.executable,spacing_A=.75,timeout_seconds=5.))
+
