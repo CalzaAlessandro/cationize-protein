@@ -15,6 +15,7 @@ import math
 from pathlib import Path
 import tempfile
 
+from ._placement import reproducible_placement
 from .preflight import _NATIVE_PARENT, _SIDE, check_pdb
 
 
@@ -61,7 +62,8 @@ def prepare_pdb(source, output, *, pH=7.4, protonation='propka', uniprot_record=
             name = line[17:20].strip()
             line = line[:17] + f'{_NATIVE_PARENT.get(name, name):>3s}' + line[20:]
         normalized.append(line)
-    fixer = PDBFixer(pdbfile=io.StringIO(''.join(normalized)))
+    with reproducible_placement() as platform:
+        fixer = PDBFixer(pdbfile=io.StringIO(''.join(normalized)), platform=platform)
     fixer.findMissingResidues()
     if fixer.missingResidues:
         missing = '; '.join(f'chain index {chain}, position {index}: {", ".join(names)}'
@@ -71,7 +73,8 @@ def prepare_pdb(source, output, *, pH=7.4, protonation='propka', uniprot_record=
     fixer.missingResidues = {}
     fixer.findMissingAtoms()
     if fixer.missingAtoms or fixer.missingTerminals:
-        fixer.addMissingAtoms(seed=0)
+        with reproducible_placement():
+            fixer.addMissingAtoms(seed=0)
     residues = list(fixer.topology.residues())
     if len(residues) != len(before['residues']):
         raise ValueError('PDBFixer changed the residue count; preparation was not written')

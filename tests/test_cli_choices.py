@@ -48,7 +48,7 @@ class RuntimeChoiceTests(unittest.TestCase):
         from test_workflow import WorkflowTests
         from cationize_protein.workflow import validate_inputs
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);config=WorkflowTests().config(root)
+            root=Path(tmp);config=replace(WorkflowTests().config(root),solver='apbs')
             original=validate_inputs(config);output=config.output_dir;output.mkdir()
             content=json.dumps(original);(output/'RUN.json').write_text(content)
             with patch.object(cli.sys.stdin,'isatty',return_value=False):

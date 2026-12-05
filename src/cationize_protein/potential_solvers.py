@@ -5,7 +5,6 @@ implementation, while screened Coulomb is a uniform-dielectric approximation
 without a protein/solvent interface or reaction field.
 """
 from dataclasses import asdict
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,7 +12,9 @@ import shutil
 import subprocess
 import time
 import numpy as np
+from scipy.spatial.distance import cdist
 from .electrostatics import run_apbs, read_dx, APBSError
+from ._hashing import sha256_file as _sha
 
 
 def screened_coulomb(coordinates, charges, points, *, temperature_K=298., dielectric=78.5, salt_M=.15):
@@ -27,9 +28,12 @@ def screened_coulomb(coordinates, charges, points, *, temperature_K=298., dielec
     kappa_A = np.sqrt(2*e*e*na*1000*salt_M/(eps0*dielectric*kb*temperature_K))*1e-10
     result = np.empty(len(points))
     for offset in range(0,len(points),256):
-        r=np.linalg.norm(points[offset:offset+256,None,:]-xyz[None,:,:],axis=2)
+        r=cdist(points[offset:offset+256],xyz)
         if np.any(r<1e-10):raise ValueError('A sample point coincides with an atomic charge')
-        result[offset:offset+256]=bjerrum_A*((np.exp(-kappa_A*r)/r)@q)
+        screened=r*-kappa_A
+        np.exp(screened,out=screened)
+        screened/=r
+        result[offset:offset+256]=bjerrum_A*(screened@q)
     return result
 
 
@@ -51,7 +55,26 @@ def pbsa_input(*,temperature_K,salt_M,spacing_A,solute_dielectric,solvent_dielec
 '''
 
 
-def _sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def merge_bonded_types(structure):
+    """Share one type between identical bonded terms.
+
+    Structures assigned by OpenMM carry almost one dihedral type per torsion,
+    which overflows PBSA's parameter table on proteins of ordinary size.
+    """
+    for table, terms, fields in ((structure.bond_types, structure.bonds, ('k','req')),
+                                 (structure.angle_types, structure.angles, ('k','theteq')),
+                                 (structure.dihedral_types, structure.dihedrals, ('phi_k','per','phase','scee','scnb'))):
+        unique = {}
+        for term in terms:
+            key = tuple(float(getattr(term.type, name)) for name in fields)
+            term.type = unique.setdefault(key, term.type)
+        kept = {id(value) for value in unique.values()}
+        for index in range(len(table)-1, -1, -1):
+            if id(table[index]) not in kept: del table[index]
+        table.claim()
+    structure.remake_parm()
 
 
 def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonlinear=False):
@@ -63,6 +86,7 @@ def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonl
     # PBSA consumes charges, coordinates and intrinsic radii from this dedicated
     # input. Round-trip them rather than letting PBSA infer standard radii.
     amber=pmd.amber.AmberParm.from_structure(structure)
+    merge_bonded_types(amber)
     top,rst=out/'protein.parm7',out/'protein.rst7'
     amber.save(str(top),overwrite=False);amber.save(str(rst),format='rst7',overwrite=False)
     restored=pmd.load_file(str(top),xyz=str(rst))
@@ -74,10 +98,14 @@ def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonl
         spacing_A=config.spacing_A,solute_dielectric=config.solute_dielectric,solvent_dielectric=config.solvent_dielectric,
         ion_radius_A=config.ion_radius_A,fillratio=fillratio,nonlinear=nonlinear))
     started=time.monotonic()
-    with (out/'pbsa.log').open('x') as log:
-        process=subprocess.run([binary,'-O','-i','pbsa.in','-o','pbsa.out','-p','protein.parm7','-c','protein.rst7'],
-            cwd=out,stdout=log,stderr=subprocess.STDOUT,timeout=config.timeout_seconds,
-            env=external_program_environment(binary))
+    try:
+        with (out/'pbsa.log').open('x') as log:
+            process=subprocess.run([binary,'-O','-i','pbsa.in','-o','pbsa.out','-p','protein.parm7','-c','protein.rst7'],
+                cwd=out,stdout=log,stderr=subprocess.STDOUT,timeout=config.timeout_seconds,
+                env=external_program_environment(binary))
+    except subprocess.TimeoutExpired as exc:
+        raise APBSError(f'PBSA exceeded the {config.timeout_seconds:.0f} s solver limit; '
+                        'use linear PBSA, APBS or the screened-Coulomb solver') from exc
     text=(out/'pbsa.log').read_text(errors='replace')+((out/'pbsa.out').read_text(errors='replace') if (out/'pbsa.out').exists() else '')
     if process.returncode or re.search(r'(?im)^\s*(?:fatal|error)(?!\s+tolerance)|failed to converg|not converg|maximum.*iterations.*(?:reached|exceed)',text):
         raise APBSError('PBSA failed or did not converge; inspect pbsa.log/pbsa.out')
@@ -100,7 +128,6 @@ def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonl
 def solve(structure, info, grid, out, config, *, solver='apbs', keep_map=False, provenance=None,pbsa_nonlinear=False):
     out=Path(out)
     if solver=='apbs':
-        from .dependencies import external_program_environment
         return run_apbs(info.coordinates,info.charges_e,info.pb_radii_A,grid.points,out,config,
             atom_names=[a.name for a in info.atoms],residue_names=[a.residue_name for a in info.atoms],
             residue_numbers=[a.residue_ordinal for a in info.atoms],provenance=provenance,keep_map=keep_map)

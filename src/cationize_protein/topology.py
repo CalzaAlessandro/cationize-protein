@@ -8,12 +8,12 @@ charges, PB radii, and LJ half-Rmin radii are read, never predicted or changed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
 from pathlib import Path
 from typing import Mapping
 from urllib.parse import quote
 
 import numpy as np
+from ._hashing import sha256_file as _sha_file
 
 from . import catalog
 
@@ -358,14 +358,6 @@ def inspect_structure(structure, *, provenance: Mapping | None = None) -> Protei
         tuple(sorted(protected)), tuple(tuple(index + 1 for index in chain) for chain, _ in chains),
         tuple(states), tuple(candidates), dict(provenance or {}),
     )
-
-
-def _sha_file(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def load_amber(topology_path, coordinates_path, *, identity_pdb_path=None) -> ProteinTopology:

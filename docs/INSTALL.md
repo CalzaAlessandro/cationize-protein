@@ -1,9 +1,15 @@
 # Installation
 
-Use Python 3.12 if available. The package supports Python 3.10-3.14 subject
-to compatible dependency wheels. Choose either the local venv or Conda route.
+Use Python 3.12 if available. The package supports Python 3.11 to 3.14 on macOS
+and Linux. Python 3.15 waits for a stable OpenMM build. ParmEd is
+distributed as source, so a system without a C++ compiler needs one installed.
+The README uses a plain `venv` with `pip install .`; the bootstrap script and
+Conda below are alternatives.
 
 ## Python with a local venv
+
+`python3 install.py --with-apbs` also downloads the pinned official APBS release
+into `.tools/` (x86_64 Linux and macOS builds only).
 
 From the repository folder:
 

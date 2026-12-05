@@ -48,6 +48,26 @@ class DependencyTests(unittest.TestCase):
             self.assertIn('Selected workflow dependencies are available.',output.getvalue())
             self.assertFalse((root/'.tools').exists())
 
+    def test_unavailable_apbs_does_not_fail_the_python_installation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); environment=root/'.venv'; environment.mkdir()
+            python=Path(self.supported_python())
+            probe={'executable':str(python),'usable':True,'packages':{
+                name:{'satisfies':True,'version':spec[1],'minimum':spec[1]}
+                for name,spec in deps.PYTHON_PACKAGES.items()}}
+            with patch.object(deps,'ensure_environment',return_value=python), \
+                 patch.object(deps,'install_python_package',return_value=None), \
+                 patch.object(deps,'_python_probe',return_value=probe), \
+                 patch.object(deps,'_force_field_report',return_value={name:{'supported':True} for name in deps.FORCE_FIELDS}), \
+                 patch.object(deps,'find_executable',return_value=None), \
+                 patch.object(deps,'install_apbs',side_effect=deps.DependencyError('No pinned official APBS binary for this platform')), \
+                 contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()) as errors:
+                code=deps.installer_main(['--with-apbs'], root=root)
+            self.assertEqual(code, 0)
+            self.assertTrue((environment/'cationize-protein-settings.json').is_file())
+            self.assertIn('APBS was not installed', errors.getvalue())
+            self.assertIn('APBS was not installed', output.getvalue())
+
     def test_gromacs_is_detected_again_after_a_later_installation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); environment={'PATH':str(root)}
@@ -62,7 +82,7 @@ class DependencyTests(unittest.TestCase):
         try:
             return deps._select_python(None)
         except deps.DependencyError:
-            self.skipTest('No supported Python 3.10-3.14 available for a real venv test')
+            self.skipTest('No supported Python 3.11-3.14 available for a real venv test')
 
     def test_python_discovery_prefers_supported_named_interpreters(self):
         versions = {'/available/python3.13': [3, 13, 1], '/available/python3.11': [3, 11, 9],
@@ -83,7 +103,7 @@ class DependencyTests(unittest.TestCase):
             with patch.object(deps.subprocess, 'run', return_value=result), contextlib.redirect_stdout(output):
                 code = deps.installer_main(['--python', bad, '--json'], root=root)
             self.assertEqual(code, 1)
-            self.assertIn('3.10', json.loads(output.getvalue())['error'])
+            self.assertIn('3.11', json.loads(output.getvalue())['error'])
             self.assertEqual(list(root.iterdir()), [])
 
     def test_relative_path_executables_remain_usable_after_working_directory_changes(self):
@@ -310,6 +330,26 @@ class DependencyTests(unittest.TestCase):
             self.assertTrue(os.access(destination / 'bin/apbs', os.X_OK))
             self.assertEqual((destination / 'share/data.txt').read_text(), 'needed companion file')
             self.assertFalse((destination / 'bundle').exists())
+
+    def test_archive_accepts_repeated_directory_entries_but_not_repeated_files(self):
+        import warnings
+        with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)  # zipfile warns about the deliberate duplicates
+            root = Path(tmp)
+            for label, repeated in [('dirs', 'bundle/bin/'), ('files', 'bundle/bin/apbs')]:
+                archive = root / (label + '.zip')
+                with zipfile.ZipFile(archive, 'w') as stream:
+                    stream.writestr('bundle/bin/', '')
+                    stream.writestr('bundle/bin/apbs', 'binary')
+                    stream.writestr(repeated, '')
+                destination = root / label
+                if label == 'dirs':
+                    deps.extract_apbs_archive(archive, destination, 'bundle')
+                    self.assertEqual((destination / 'bin/apbs').read_text(), 'binary')
+                else:
+                    with self.assertRaises(deps.DependencyError):
+                        deps.extract_apbs_archive(archive, destination, 'bundle')
+                    self.assertFalse(destination.exists())
 
     def test_check_from_copied_folder_is_readonly_and_uses_script_location(self):
         with tempfile.TemporaryDirectory() as tmp:

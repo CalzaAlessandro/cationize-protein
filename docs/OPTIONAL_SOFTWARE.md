@@ -156,6 +156,20 @@ software automatically. `--engine-executable /absolute/path/to/sander` and
 `--pbsa /absolute/path/to/pbsa` select executables explicitly. Discovery checks
 `AMBERHOME/bin` before `PATH`.
 
+### Amber modules and `PYTHONPATH`
+
+`amber.sh` and many cluster modules add Amber's own Python packages to
+`PYTHONPATH`. Its bundled ParmEd then shadows the one in your environment and
+`cationize-protein` can fail with `No module named 'numpy.compat'`. Clear the
+variable after loading Amber; the executables are still found through
+`AMBERHOME`:
+
+```sh
+module load amber        # or: source /path/to/amber.sh
+unset PYTHONPATH
+cationize-protein run --pdb prepared/protein.pdb --output series --engine pmemd
+```
+
 ## GROMACS
 
 **With Conda:** install the

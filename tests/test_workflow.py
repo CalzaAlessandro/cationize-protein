@@ -159,6 +159,8 @@ class WorkflowTests(unittest.TestCase):
             def read(directory):
                 return NS(), NS(), json.loads((directory / 'STEP_COMPLETE.json').read_text())
             with patch('cationize_protein.workflow._initial_structure', return_value=(NS(), NS())), \
+                 patch('cationize_protein.workflow._minimize', return_value=(NS(), {})), \
+                 patch('cationize_protein.workflow._vacuum_system', return_value=(NS(), NS())), \
                  patch('cationize_protein.workflow.inspect_structure', return_value=info), \
                  patch('cationize_protein.workflow._save_checkpoint', side_effect=save), \
                  patch('cationize_protein.workflow._read_checkpoint', side_effect=read), \

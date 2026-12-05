@@ -8,7 +8,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import fcntl
-import hashlib
 import json
 import logging
 import importlib.metadata
@@ -21,7 +20,9 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import builder, catalog, parameter_assignment
-from .electrostatics import APBSConfig, build_candidate_grid, rank_candidates, run_apbs
+from ._hashing import sha256_file as _sha
+from ._placement import reproducible_placement
+from .electrostatics import APBSConfig, build_candidate_grid, rank_candidates
 from .potential_solvers import solve
 from .sterics import RotatableBond, choose_rotamer, derive_rotations
 from .topology import LEGACY_ALIASES, _REUSED_MAPS, inspect_structure
@@ -56,11 +57,14 @@ class WorkflowConfig:
     force_field: str = 'ff14SB'
     engine: str = 'openmm'
     engine_executable: str | None = None
-    solver: str = 'apbs'
+    solver: str = 'coulomb'
     pbsa_nonlinear: bool = False
     protonation: str = 'propka'
     pH: float = 7.4
     formats: tuple = ('amber',)
+    sphere_radius_A: float = 5.0
+    threads: int = 1
+    export_every_step: bool = False
 
 
 def stage_counts(total_groups: int, percentages=(25, 50, 75, 100)):
@@ -78,14 +82,6 @@ def stage_counts(total_groups: int, percentages=(25, 50, 75, 100)):
         raise ValueError('Invalid percentage') from exc
     parsed = sorted(set(parsed) | {Decimal(0)})
     return [(format(p.normalize(), 'f'), int((Decimal(int(total_groups)) * p / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))) for p in parsed]
-
-
-def _sha(path):
-    digest = hashlib.sha256()
-    with Path(path).open('rb') as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _json(path, value):
@@ -117,12 +113,14 @@ def validate_inputs(config: WorkflowConfig):
     paired = config.topology_path is not None and config.coordinates_path is not None
     if (config.topology_path is None) != (config.coordinates_path is None) or paired == (config.pdb_path is not None):
         raise ValueError('Supply topology plus coordinates, or one native PDB')
-    for name in ('probe_radius_A', 'sampling_spacing_A', 'restraint_kcal_A2', 'tolerance_kcal_A'):
+    for name in ('probe_radius_A', 'sampling_spacing_A', 'sphere_radius_A', 'restraint_kcal_A2', 'tolerance_kcal_A'):
         value = getattr(config, name)
         if not np.isfinite(value) or value <= 0:
             raise ValueError(f'{name} must be finite and positive')
     if not isinstance(config.max_iterations, int) or config.max_iterations < 1 or not isinstance(config.beam_width, int) or config.beam_width < 1:
         raise ValueError('Iteration count and beam width must be positive integers')
+    if isinstance(config.threads, bool) or not isinstance(config.threads, int) or config.threads < 1:
+        raise ValueError('Thread count must be a positive integer')
     labels = [label for label, _ in stage_counts(0, config.percentages)]
     parameters = Path(config.parameters_dir).resolve()
     if not (parameters / 'manifest.json').is_file():
@@ -161,7 +159,9 @@ def validate_inputs(config: WorkflowConfig):
                      native_forcefield_sha256=_native_field_hashes(config.force_field),
                      apbs=settings, apbs_sha256=_sha(executable) if executable else None, percentages=labels,
                      probe_radius_A=float(config.probe_radius_A), sampling_spacing_A=float(config.sampling_spacing_A),
-                     keep_maps=config.keep_maps, platform=config.platform,
+                     sphere_radius_A=float(config.sphere_radius_A),
+                     keep_maps=config.keep_maps, platform=config.platform, threads=config.threads,
+                     export_every_step=config.export_every_step,
                      restraint_kcal_A2=config.restraint_kcal_A2,
                      tolerance_kcal_A=config.tolerance_kcal_A, max_iterations=config.max_iterations,
                      beam_width=config.beam_width, export_amber=config.export_amber,
@@ -174,7 +174,7 @@ def validate_inputs(config: WorkflowConfig):
                                              'builder.py', 'openmm_backend.py', 'catalog.py', 'off.py',
                                              'forcefields.py','parameter_assignment.py','minimization.py','exports.py','amber_bundle.py',
                                              'protonation.py','native_states.py','preflight.py','potential_solvers.py','gromacs_export.py',
-                                             'residue_library.py')})
+                                             'residue_library.py','off.py','_hashing.py','_placement.py')})
     output = Path(config.output_dir)
     if output.is_symlink():
         raise WorkflowError('Output directories must not be symlinks')
@@ -291,7 +291,8 @@ def _pdb_structure(path, parameters, force_field='ff14SB', pH=7.4, *, allow_auto
                     raise WorkflowError('A declared CYX PDB residue has no SG-SG bond')
             variants.append(None)
     modeller = Modeller(pdb.topology, pdb.positions)
-    modeller.addHydrogens(load_forcefield(parameters,force_field,names=[]),pH=pH,variants=variants)
+    with reproducible_placement() as platform:
+        modeller.addHydrogens(load_forcefield(parameters,force_field,names=[]),pH=pH,variants=variants,platform=platform)
     structure = parmed.openmm.load_topology(modeller.topology, xyz=modeller.positions)
     for residue, variant in zip(structure.residues, variants):
         if variant:
@@ -510,6 +511,14 @@ def _export_amber(structure, directory):
         return dict(validated=False, error=str(exc), authority='Use system.xml and state.json')
 
 
+def _vacuum_system(structure, parameters_dir, force_field):
+    """Return (structure, System), reusing the vacuum assignment the structure already carries."""
+    assigned = getattr(structure, '_cationize_assignment', None)
+    if assigned and assigned['force_field'] == force_field and not assigned['implicit_GBn2']:
+        return structure, structure._cationize_system
+    return parameter_assignment.parameterize(structure, parameters_dir, force_field=force_field)
+
+
 def _save_checkpoint(structure, system, directory, metadata, *, export_amber=False,
                      formats=None,force_field='ff14SB',audit_directory=None,preflight=None):
     from openmm import XmlSerializer
@@ -525,7 +534,7 @@ def _save_checkpoint(structure, system, directory, metadata, *, export_amber=Fal
     record = dict(metadata)
     if formats is not None or export_amber:
         from .exports import export_system
-        physical,_=parameter_assignment.parameterize(structure,metadata['parameters_dir'],force_field=force_field)
+        physical,_=_vacuum_system(structure,metadata['parameters_dir'],force_field)
         record['physical_exports']=export_system(physical,directory/'exports',
                     formats=formats or ('amber',),force_field=force_field)
         files.extend(str(p.relative_to(directory)) for p in sorted((directory/'exports').rglob('*')) if p.is_file())
@@ -620,7 +629,7 @@ def _minimize(structure,config,reference_positions,directory=None):
     return minimize(structure,config.parameters_dir,force_field=config.force_field,engine=config.engine,
         executable=config.engine_executable,directory=directory,reference_positions=reference_positions,
         restraint_kcal_A2=config.restraint_kcal_A2,tolerance_kcal_A=config.tolerance_kcal_A,
-        max_iterations=config.max_iterations,platform=config.platform)
+        max_iterations=config.max_iterations,platform=config.platform,threads=config.threads)
 
 
 def _protonate(structure,directory,config,reference,previous=None):
@@ -684,7 +693,7 @@ def _mutate(structure, info, candidate, library, config, reference,directory=Non
             beam_width=config.beam_width)
     current = inspect_structure(typed)
     minimized, minimization = _minimize(typed,config,_reference_positions(current,reference),directory)
-    final, system = parameter_assignment.parameterize(minimized,config.parameters_dir,force_field=config.force_field,names=names)
+    final, system = _vacuum_system(minimized,config.parameters_dir,config.force_field)
     final_info = inspect_structure(final)
     if len(final_info.residues) != len(info.residues) or sum(len(r.modified_groups) for r in final_info.residues) != sum(len(r.modified_groups) for r in info.residues) + 1:
         raise WorkflowError('Mutation did not add exactly one independent chemical group')
@@ -703,13 +712,13 @@ def _mutate(structure, info, candidate, library, config, reference,directory=Non
                                final_geometry=_geometry(final_info), sterics=steric, minimization=minimization)
 
 
-def _one_step(structure, info, step, total_groups, steps_root, config, reference,previous_protonation=None):
+def _one_step(structure, info, step, total_groups, steps_root, config, reference,previous_protonation=None,export=True):
     attempt = _attempt_directory(steps_root, step)
     LOG.info('Step %d/%d: evaluating %s potential for %d remaining carboxyl groups',
              step,total_groups,config.solver.upper(),len(info.candidates))
     centers = {candidate.candidate_id: info.coordinates[list(candidate.oxygen_indices)] for candidate in info.candidates}
-    grid = build_candidate_grid(centers, info.coordinates, info.lj_radii_A,
-                                config.probe_radius_A, spacing_A=config.sampling_spacing_A)
+    sampling = dict(spacing_A=config.sampling_spacing_A, sphere_radius_A=config.sphere_radius_A)
+    grid = build_candidate_grid(centers, info.coordinates, info.lj_radii_A, config.probe_radius_A, **sampling)
     buried_fallback = False
     if len(grid.points) and bool(grid.blocked.all()):
         buried_fallback = True
@@ -718,12 +727,10 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
             'proceeding with buried-site fallback',
             step, total_groups, config.probe_radius_A, ', '.join(sorted(centers)),
         )
-        grid = build_candidate_grid(centers, info.coordinates, info.lj_radii_A,
-                                    0.0, spacing_A=config.sampling_spacing_A)
+        grid = build_candidate_grid(centers, info.coordinates, info.lj_radii_A, 0.0, **sampling)
         if bool(grid.blocked.all()):
             grid = build_candidate_grid(centers, info.coordinates,
-                                        np.full(len(info.lj_radii_A), 0.25),
-                                        0.0, spacing_A=config.sampling_spacing_A)
+                                        np.full(len(info.lj_radii_A), 0.25), 0.0, **sampling)
     scores,pb=solve(structure,info,grid,attempt/'pb',config.apbs,solver=config.solver,
         provenance=dict(step=step,total_carboxyl_groups=total_groups),keep_map=config.keep_maps,
         pbsa_nonlinear=config.pbsa_nonlinear)
@@ -737,6 +744,11 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
     ranking_record = dict(rows=[asdict(row) for row in ranking], unavailable=unavailable)
     if buried_fallback:
         ranking_record['buried_fallback'] = True
+    tied = [row.candidate_id for row in ranking if row.score_kBT_per_e == ranking[0].score_kBT_per_e] if ranking else []
+    if len(tied) > 1:
+        ranking_record['tied_at_top'] = tied
+        LOG.warning('Step %d/%d: %d sites share the lowest potential (overlapping sampling spheres); '
+                    'the identifier order selects %s from %s', step, total_groups, len(tied), tied[0], ', '.join(tied))
     _json(attempt / 'ranking.json', ranking_record)
     if not ranking:
         raise WorkflowError('No accessible unmodified carboxyl group remains')
@@ -747,7 +759,7 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
              candidate.target_spec['name'], ranking[0].score_kBT_per_e)
     final, system, mutation = _mutate(structure,info,candidate,library,config,reference,attempt/'minimum')
     final,protonation=_protonate(final,attempt/'protonation',config,reference,previous_protonation)
-    final,system=parameter_assignment.parameterize(final,config.parameters_dir,force_field=config.force_field)
+    final,system=_vacuum_system(final,config.parameters_dir,config.force_field)
     updated = inspect_structure(final)
     modified = sum(len(residue.modified_groups) for residue in updated.residues)
     if modified + len(updated.candidates) != total_groups:
@@ -761,7 +773,8 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
                                    ranking_sha256=_sha(attempt / 'ranking.json'),
                                    protein_charge_e=float(updated.charges_e.sum()),protonation=protonation,
                                    parameters_dir=str(Path(config.parameters_dir).resolve()),force_field=config.force_field),
-                              formats=config.formats,force_field=config.force_field,audit_directory=attempt/'protonation')
+                              formats=config.formats if export else None,force_field=config.force_field,
+                              audit_directory=attempt/'protonation')
     return final, system, checkpoint, marker
 
 
@@ -819,11 +832,11 @@ def run(config: WorkflowConfig):
             attempt=_attempt_directory(internal/'baseline_attempts',0)
             baseline_audit=attempt/'protonation'
             baseline_minimum=None
-            if config.protonation=='propka':
-                LOG.info('Preparing baseline: %s restrained minimization with %s',config.engine,config.force_field)
-                structure,baseline_minimum=_minimize(structure,config,_reference_positions(initial,reference),attempt/'minimum')
+            # The 0% reference is minimized in every protonation mode, like all later levels.
+            LOG.info('Preparing baseline: %s restrained minimization with %s',config.engine,config.force_field)
+            structure,baseline_minimum=_minimize(structure,config,_reference_positions(initial,reference),attempt/'minimum')
             structure,protonation=_protonate(structure,baseline_audit,config,reference)
-            structure,system=parameter_assignment.parameterize(structure,config.parameters_dir,force_field=config.force_field) if config.protonation=='propka' else (structure,system)
+            structure,system=_vacuum_system(structure,config.parameters_dir,config.force_field)
             initial=inspect_structure(structure)
             _save_checkpoint(structure, system, baseline, dict(step=0, modified_groups=modified,
                              reference_sha256=_sha(root / 'REFERENCE.json'),
@@ -877,11 +890,14 @@ def run(config: WorkflowConfig):
                 checkpoint, record = committed[target_step]
                 _export_stage(root, label, checkpoint, dict(requested_percent=label,
                               modified_groups=record['modified_groups'], total_carboxyl_groups=total, step=target_step))
+        # Exports (and their round-trip validation) are only needed where a stage is published.
+        stage_steps = {target - initial_count for label, target in plan if label != '0'}
         while initial_count + step < maximum:
             info = inspect_structure(structure)
             structure, system, latest, latest_record = _one_step(
                 structure,info,step+1,total,steps_root,config,reference,
-                previous_protonation=latest_record.get('protonation',{}).get('history',{}))
+                previous_protonation=latest_record.get('protonation',{}).get('history',{}),
+                export=config.export_every_step or step+1 in stage_steps)
             step += 1
             committed[step] = (latest, latest_record)
             # Publish reached stages immediately, even if a later template is pending.

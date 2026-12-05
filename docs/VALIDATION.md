@@ -1,4 +1,67 @@
-# Implementation validation - 21 October 2026
+# Implementation validation
+
+## Maintenance changes - 5 December 2026
+
+The test suite (286 tests) and the bundled quickstart passed with Python 3.11,
+3.12, 3.13 and 3.14 on macOS arm64 and on Linux x86_64 (Ubuntu 24.04).
+
+Equivalence was checked on one CPU thread against the previous code with only
+the placement seed added, using the reference peptide, crambin (1CRN), lysozyme
+(1AKI) and insulin (4INS). Site rankings and final coordinates were identical in
+every step, and files at the saved percentages matched byte for byte apart from
+the date line of the Amber topology and its checksum record.
+
+A complete HSA series ran on an Apple M3 Pro GPU: 99 of 99 substitutions,
+net charges of −14, +36, +86, +134 and +183 e at 0, 25, 50, 75 and 100%, 17
+disulfides retained, and every saved export passing its round-trip check.
+His67 changed from HIP to HIE after substitution 93. Twelve steps had an exact
+tie at the lowest potential. GPU minimization is not deterministic: two ten-step
+runs of the previous and current code exchanged the order of two sites (steps 6
+and 7).
+
+### External programs
+
+Vacuum single points of exported systems were compared with OpenMM on Linux
+using AmberTools 26.0 and GROMACS 2026.3 (mixed precision, all pairs within a
+30 nm box), for a tripeptide and crambin with ff14SB, ff19SB and ff99SBildn,
+and for lysozyme with ff19SB.
+
+| Check | Largest absolute energy difference |
+|---|---|
+| `sander` on `system.parm7` | 0.79 kJ/mol (lysozyme, total −16,891) |
+| `sander` after `tleap -f rebuild.in` or `rebuild.py` | 0.79 kJ/mol; the tleap rebuild of ff14SB crambin differs by 0.61 |
+| GROMACS with coordinates at nine decimals | 0.042 kJ/mol |
+| GROMACS with the exported three-decimal `system.gro` | 85 kJ/mol, coordinate rounding |
+
+The first run found two defects present in the published code, both fixed and
+rechecked: GROMACS export with ff19SB failed on crambin (residue-specific CMAP
+grids collapsed onto shared atom types), and PBSA overflowed its dihedral tables
+on proteins.
+
+Also exercised: three crambin substitutions with serial `sander` minimization;
+linear PBSA on crambin and lysozyme; APBS 3.4.1 from the pinned
+release on crambin and lysozyme; MODELLER rebuilding one deleted crambin
+residue; ESMFold2-Fast predicting crambin on a CPU node (167 s); each followed
+by preparation and one substitution. CUDA ran on an NVIDIA L40S for nine
+structures of 46 to 2,051 residues. Gaussian/RESP development, the Conda route
+and production molecular dynamics were not exercised. Nonlinear PBSA on lysozyme
+did not finish within the one-hour solver limit and remains unqualified.
+
+With the licensed Amber 24/AmberTools 25 installation on the cluster, serial
+`sander` and `pmemd` read the exports of HSA at 100% (27,453 dihedral types) and
+of the α-hemolysin heptamer (85,064). Their vacuum energies agreed with each
+other and differed from OpenMM by −26.6 and +9.8 kJ/mol, about 4 × 10⁻⁵ of the
+total. One crambin substitution completed with `--engine pmemd` and with
+`--engine sander` after clearing the `PYTHONPATH` set by the Amber module.
+`install.py --with-apbs` completed on a Linux compute node.
+
+Python 3.15 is excluded: with the OpenMM 8.7 beta on Linux, PDBFixer 1.12 fails
+when it repairs missing atoms, and the macOS wheel does not import.
+
+`validation/latest.json` records the source hashes of the 21 October build and
+does not describe the files changed since.
+
+## Initial validation - 21 October 2026
 
 Tests use short peptides, synthetic systems and the initial 585-residue HSA model. No HSA production was submitted
 or restarted. Original structures and accepted fitted RESP libraries were

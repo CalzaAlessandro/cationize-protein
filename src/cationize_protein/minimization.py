@@ -23,6 +23,20 @@ def amber_executable(engine='amber', executable=None):
     raise RuntimeError('Serial Amber sander/pmemd was not found; select --engine openmm or provide --engine-executable')
 
 
+def fastest_platform():
+    """First OpenMM platform that can actually open a context: CUDA, OpenCL, else CPU."""
+    from openmm import Context,Platform,System,VerletIntegrator
+    available={Platform.getPlatform(i).getName() for i in range(Platform.getNumPlatforms())}
+    for name in ('CUDA','OpenCL'):
+        if name not in available:continue
+        system=System();system.addParticle(1.)
+        try:context=Context(system,VerletIntegrator(.001),Platform.getPlatformByName(name))
+        except Exception:continue  # Driver or device problems: OpenMM raises a bare Exception.
+        del context
+        return name
+    return 'CPU'
+
+
 def group_restraints(indices, weight):
     indices=sorted(set(int(i) for i in indices))
     if not indices or indices[0]<0 or not math.isfinite(weight) or weight<=0:raise ValueError('Invalid restraint group')
@@ -61,7 +75,7 @@ def parse_amber_minimum(text,tolerance):
 
 def minimize(structure,folder,*,force_field='ff14SB',engine='openmm',executable=None,
              directory=None,reference_positions=None,restraint_kcal_A2=10.,
-             tolerance_kcal_A=.1,max_iterations=20000,platform='CPU',names=None):
+             tolerance_kcal_A=.1,max_iterations=20000,platform='CPU',threads=1,names=None):
     from .parameter_assignment import parameterize
     from .topology import inspect_structure
     if engine=='openmm':
@@ -76,7 +90,7 @@ def minimize(structure,folder,*,force_field='ff14SB',engine='openmm',executable=
         for i in info.protected_atoms:restraint.addParticle(int(i),(ref[int(i)]/10).tolist())
         system.addForce(restraint)
         integrator=VerletIntegrator(.001*unit.picoseconds)
-        properties={'Threads':'1'} if platform=='CPU' else {}
+        properties={'Threads':str(threads)} if platform=='CPU' else {}
         context=Context(system,integrator,Platform.getPlatformByName(platform),properties)
         try:
             context.setPositions(info.coordinates*unit.angstrom)
@@ -92,7 +106,7 @@ def minimize(structure,folder,*,force_field='ff14SB',engine='openmm',executable=
         finally:del context,integrator
         # Never attach GB/restraint forces to a structure used by export code.
         typed,_=parameterize(typed,folder,force_field=force_field,names=names)
-        return typed,dict(backend='OpenMM GBn2',force_field=force_field,implicit_salt_M=0.,platform=platform,threads=1 if platform=='CPU' else None,
+        return typed,dict(backend='OpenMM GBn2',force_field=force_field,implicit_salt_M=0.,platform=platform,threads=threads if platform=='CPU' else None,
             restraint_kcal_mol_A2=restraint_kcal_A2,RMS_force_kcal_mol_A=rms,
             target_RMS_force=tolerance_kcal_A,potential_energy_kJ_mol=energy)
     import parmed
@@ -119,10 +133,13 @@ def minimize(structure,folder,*,force_field='ff14SB',engine='openmm',executable=
     (out/'min.in').write_text(amber_input(info.protected_atoms,restraint=restraint_kcal_A2,
         tolerance=tolerance_kcal_A,max_iterations=max_iterations))
     env=dict(os.environ,OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1',MKL_NUM_THREADS='1')
-    with (out/'engine.log').open('x') as log:
-        result=subprocess.run([binary,'-O','-i','min.in','-o','min.out','-p','protein.parm7',
-            '-c','input.rst7','-ref','reference.rst7','-r','min.rst7','-inf','min.mdinfo'],
-            cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=3600)
+    try:
+        with (out/'engine.log').open('x') as log:
+            result=subprocess.run([binary,'-O','-i','min.in','-o','min.out','-p','protein.parm7',
+                '-c','input.rst7','-ref','reference.rst7','-r','min.rst7','-inf','min.mdinfo'],
+                cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=3600)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError('Amber minimization exceeded the one-hour limit; use --engine openmm') from exc
     if result.returncode:raise RuntimeError('Amber minimization failed; inspect '+str(out/'engine.log'))
     record=parse_amber_minimum((out/'min.out').read_text(),tolerance_kcal_A)
     xyz=np.asarray(parmed.load_file(str(out/'protein.parm7'),xyz=str(out/'min.rst7')).coordinates)

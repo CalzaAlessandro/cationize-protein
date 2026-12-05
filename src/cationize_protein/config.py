@@ -1,0 +1,145 @@
+"""Human-readable TOML settings for ``cationize-protein run``.
+
+The file mirrors the command-line flags. Explicit flags override the file,
+which overrides saved preferences and built-in defaults. Relative paths are
+resolved against the folder that holds the file.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tomllib
+
+# (section, key, argparse destination, kind, comment)
+FIELDS = (
+    ('input', 'pdb', 'pdb', 'path', 'Prepared native PDB; or use topology + coordinates'),
+    ('input', 'topology', 'topology', 'path', 'Protein-only parm7/prmtop, top, psf or OpenMM xml'),
+    ('input', 'coordinates', 'coordinates', 'path', 'Coordinates matching the topology'),
+    ('input', 'parameters', 'parameters', 'path', 'Residue libraries; omit for the bundled ones'),
+    ('output', 'directory', 'output', 'path', 'New folder, or the same run to resume'),
+    ('output', 'percentages', 'percentages', 'numbers', 'Saved levels; 0% is always saved'),
+    ('output', 'formats', 'formats', 'strings', 'amber, openmm, gromacs'),
+    ('output', 'export_every_step', 'export_every_step', 'bool', 'Also export and validate intermediate steps'),
+    ('output', 'keep_maps', 'keep_maps', 'bool', 'Keep APBS/PBSA potential maps'),
+    ('chemistry', 'force_field', 'force_field', 'str', 'ff14SB, ff19SB, ff99SBildn'),
+    ('chemistry', 'protonation', 'protonation', 'str', 'propka or fixed'),
+    ('chemistry', 'ph', 'ph', 'float', 'PROPKA pH'),
+    ('electrostatics', 'solver', 'solver', 'str', 'coulomb, apbs, pbsa'),
+    ('electrostatics', 'temperature_K', 'temperature', 'float', 'Kelvin'),
+    ('electrostatics', 'solvent_dielectric', 'solvent_dielectric', 'float', ''),
+    ('electrostatics', 'salt_M', 'salt', 'float', 'Monovalent salt, mol/L'),
+    ('electrostatics', 'probe_radius_A', 'probe_radius', 'float', 'Probe LJ half-Rmin, Å'),
+    ('electrostatics', 'sampling_spacing_A', 'sampling_spacing', 'float', 'Candidate lattice spacing, Å'),
+    ('electrostatics', 'sphere_radius_A', 'sphere_radius', 'float', 'Sampling sphere around carboxyl O, Å'),
+    ('electrostatics.pb', 'solute_dielectric', 'solute_dielectric', 'float', 'apbs/pbsa only'),
+    ('electrostatics.pb', 'ion_radius_A', 'pb_ion_radius', 'float', 'apbs/pbsa only'),
+    ('electrostatics.pb', 'spacing_A', 'pb_spacing', 'float', 'apbs/pbsa only'),
+    ('electrostatics.pb', 'nonlinear', 'pbsa_nonlinear', 'bool', 'pbsa only'),
+    ('electrostatics.pb', 'apbs', 'apbs', 'executable', 'Path or name of apbs'),
+    ('electrostatics.pb', 'pbsa', 'pbsa', 'executable', 'Path or name of pbsa'),
+    ('minimization', 'engine', 'engine', 'str', 'openmm, amber, sander, pmemd'),
+    ('minimization', 'engine_executable', 'engine_executable', 'executable', 'Serial sander or pmemd'),
+    ('minimization', 'platform', 'platform', 'str', 'CPU, auto, CUDA, OpenCL, Reference'),
+    ('minimization', 'threads', 'threads', 'int', 'OpenMM CPU threads'),
+    ('minimization', 'restraint_kcal_mol_A2', 'restraint', 'float', 'Backbone and disulfide restraint'),
+    ('minimization', 'tolerance_kcal_mol_A', 'tolerance', 'float', 'RMS force target'),
+    ('minimization', 'max_iterations', 'max_iterations', 'int', ''),
+    ('sterics', 'beam_width', 'beam_width', 'int', 'Rotamer search width'),
+)
+
+
+def _convert(value, kind, label, base):
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if kind == 'bool' and isinstance(value, bool):
+        return value
+    if kind == 'int' and isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if kind == 'float' and number:
+        return float(value)
+    if kind == 'str' and isinstance(value, str):
+        return value
+    if kind == 'strings' and isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+        return value
+    if kind == 'numbers' and isinstance(value, list) and value and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
+        return [str(v) for v in value]
+    if kind in {'path', 'executable'} and isinstance(value, str) and value:
+        if kind == 'executable' and Path(value).name == value:
+            return value
+        path = Path(value).expanduser()
+        path = path if path.is_absolute() else base / path
+        return path if kind == 'path' else str(path)
+    raise ValueError(f'Configuration key {label} has the wrong type (expected {kind})')
+
+
+def load_config(path, choices):
+    """Return {argparse destination: value}; unknown keys and bad choices are errors."""
+    path = Path(path)
+    data = tomllib.loads(path.read_text(encoding='utf-8'))
+    known = {(section, key): (destination, kind) for section, key, destination, kind, _ in FIELDS}
+    sections = {section for section, *_ in FIELDS}
+    flat = []
+
+    def walk(table, prefix):
+        for key, value in table.items():
+            name = f'{prefix}.{key}' if prefix else key
+            if isinstance(value, dict) and name in sections:
+                walk(value, name)
+            else:
+                flat.append((prefix, key, value))
+
+    walk(data, '')
+    values = {}
+    for section, key, value in flat:
+        label = f'{section}.{key}' if section else key
+        if (section, key) not in known:
+            raise ValueError(f'Unknown configuration key: {label}')
+        destination, kind = known[section, key]
+        converted = _convert(value, kind, label, path.resolve().parent)
+        allowed = choices.get(destination)
+        if allowed:
+            for item in converted if isinstance(converted, list) else [converted]:
+                if item not in allowed:
+                    raise ValueError(f'Configuration key {label}: {item!r} is not one of {", ".join(allowed)}')
+        values[destination] = converted
+    return values
+
+
+def _literal(value, kind):
+    if kind == 'bool':
+        return 'true' if value else 'false'
+    if kind in {'int', 'float'}:
+        return repr(value)
+    if kind == 'numbers':
+        return '[' + ', '.join(str(v) for v in value) + ']'
+    if kind == 'strings':
+        return '[' + ', '.join(json.dumps(str(v)) for v in value) + ']'
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def render_config(values, title='cationize-protein run settings'):
+    """Return annotated TOML; unset keys are written as comments."""
+    lines = [f'# {title}', '# Use with: cationize-protein run --config FILE',
+             '# Command-line flags override this file.']
+    current = None
+    for section, key, destination, kind, comment in FIELDS:
+        if section != current:
+            lines += ['', f'[{section}]']
+            current = section
+        value = values.get(destination)
+        note = f'  # {comment}' if comment else ''
+        if value is None:
+            lines.append(f'# {key} ={note}')
+        else:
+            if kind == 'path':
+                value = Path(value).resolve()
+            lines.append(f'{key} = {_literal(value, kind)}{note}')
+    return '\n'.join(lines) + '\n'
+
+
+def write_new(path, text):
+    """Write a configuration without replacing an existing file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('x', encoding='utf-8') as handle:
+        handle.write(text)
