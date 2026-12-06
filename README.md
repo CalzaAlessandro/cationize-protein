@@ -212,13 +212,13 @@ coordinates.
 
 - **Site ranking is a model.** The default solver is a screened Coulomb
   approximation. It chooses sites; it does not predict reaction rates.
-- **The order repeats exactly only on CPU with one thread.** The ranking rule is
-  independent of orientation and gives the same order for the same structure.
-  The structures come from minimization, which repeats bit for bit only on one
-  CPU thread. A GPU or several threads can swap sites whose scores are nearly
-  equal, so two launches may differ. Keep `SITE_ORDER.csv` and pass it to
-  `--site-order` to run the same series on another machine
-  ([how](docs/METHODS.md#progressive-site-ranking-and-steric-relaxation)).
+- **The order is planned on the input structure.** By default the carboxylate order
+  is computed before any minimization, from the structure you supply (a crystal
+  structure is fine), so it does not depend on the platform, GPU or thread count.
+  It ignores relaxation between substitutions. `--relaxed-ranking` ranks each
+  step on the minimized structure instead; GPU and multithreaded runs can then
+  differ between launches, and `--site-order SITE_ORDER.csv` repeats a series
+  ([details](docs/METHODS.md#progressive-site-ranking-and-steric-relaxation)).
 - **Parameters are preliminary.** The 32 residue states carry fitted RESP charges
   with transferred bonded terms ([methods](docs/METHODS.md),
   [validation](docs/VALIDATION.md)).

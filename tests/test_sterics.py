@@ -1,5 +1,6 @@
 """Generic graph constraints and deterministic geometric overlap search."""
 import unittest
+from unittest.mock import patch
 import numpy as np
 
 from cationize_protein.sterics import RotatableBond, derive_rotations, overlap_score, choose_rotamer
@@ -58,6 +59,15 @@ class StericTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             choose_rotamer([[0, 0, 0], [0, 0, 0]], [(0, 1)], [1, 1],
                             [RotatableBond(0, 1)], residue_ids=['a', 'a'])
+
+
+    def test_rotamers_equal_up_to_rounding_noise_tie_and_the_smallest_angle_wins(self):
+        coordinates = np.array([[0, 0, 0], [1.5, 0, 0], [2.2, 1.2, 0], [3.7, 1.2, 0.5]], float)
+        calls = iter([1.0] + [1.0 - 1e-13 * (index + 1) for index in range(6)])
+        with patch('cationize_protein.sterics._score', side_effect=lambda *args: next(calls)):
+            _, report = choose_rotamer(coordinates, [(0, 1), (1, 2), (2, 3)], [1.5] * 4, [RotatableBond(1, 2)],
+                                       residue_ids=['A:1'] * 4, protected_atoms={0, 1})
+        self.assertEqual(report['rotations_degrees'], [0])
 
 
 if __name__ == '__main__':

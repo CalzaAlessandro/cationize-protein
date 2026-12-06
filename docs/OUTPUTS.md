@@ -115,10 +115,10 @@ percentage unless `--export-every-step` is set.
 `SITE_ORDER.csv` lists one row per substitution: step, site identifier, chain,
 residue number and name, group (`side` or `terminal`), score in kBT, the gap to
 the next best score, the number of sites tied at the best score, and whether the
-step replayed a saved order. It is rewritten after every committed step. Pass it
+step replayed a saved order. Scores are those of the unrelaxed plan by default. It is rewritten after every committed step. Pass it
 to `--site-order` to repeat the same series on another machine or platform; the
 file may stop early, and later steps then follow the ranking rule.
-`internal/steps/*/ranking.json` holds the full ranking of every step.
+`internal/plan/*/ranking.json` holds the full ranking of every planned step, and `internal/steps/*/ranking.json` the ranking of steps taken with `--relaxed-ranking`.
 
 ## Individual residue libraries
 

@@ -4,6 +4,11 @@
 
 ### Behaviour changes
 
+- **The carboxylate order is planned before minimization.** By default the whole
+  order is ranked on the supplied structure (hydrogens added, protonation as
+  supplied), so it is identical on every platform; the substitutions then follow
+  that order with minimization after each step. `--relaxed-ranking` restores
+  ranking on the minimized structure.
 - **New site ranking.** Each carboxyl group is sampled on a lattice fixed to the
   group, with weights that change smoothly, and scored by its Boltzmann-weighted
   accessible volume. Rotating the protein no longer changes the order, exact ties
@@ -28,7 +33,8 @@
 - `install.py --with-apbs`.
 - `SITE_ORDER.csv` in every run folder and `--site-order` (or `selection.site_order` in
   the TOML file) to replay it on another machine or platform.
-- A warning at start when the minimization setting does not repeat bit for bit.
+- `--relaxed-ranking` (TOML `selection.relaxed_ranking`), with a warning at start when the
+  minimization setting does not repeat bit for bit.
 - `ranking.json` records the rule, the volumes and `tied_at_top` for exact symmetry copies.
 
 ### Fixed

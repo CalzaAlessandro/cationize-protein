@@ -317,7 +317,7 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 
 | Flag | Purpose | Default |
 |---|---|---|
-| `--platform` | OpenMM platform: `CPU`, `auto` (a working CUDA, else OpenCL, else CPU), `CUDA`, `OpenCL` or `Reference`. Only `CPU` with one thread, and `Reference`, repeat bit for bit; other settings log a warning. | `CPU` |
+| `--platform` | OpenMM platform: `CPU`, `auto` (a working CUDA, else OpenCL, else CPU), `CUDA`, `OpenCL` or `Reference`. The planned site order does not depend on it; with `--relaxed-ranking` only `CPU` with one thread, and `Reference`, repeat bit for bit and other settings log a warning. | `CPU` |
 | `--threads` | OpenMM CPU threads. More than one is faster and not bit-for-bit reproducible. | `1` |
 | `--export-every-step` | Export and validate parameters at every substitution, not only at saved percentages. | Off |
 | `--temperature` | Temperature of the electrostatic calculation (K). | `298` K |
@@ -328,6 +328,7 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 | `--pb-spacing` | Maximum fine-grid spacing for PB (Å). | `0.75` Å |
 | `--sampling-spacing` (alias `--grid-spacing`) | Spacing of the probe lattice built around each carboxyl group (Å). | `1` Å |
 | `--sphere-radius` | Radius of candidate sampling spheres around carboxyl oxygens (Å). | `5` Å |
+| `--relaxed-ranking` | Rank every step on the minimized structure instead of planning the whole order first on the supplied structure. Not repeatable on GPU or with several threads; combine with `--site-order` to repeat. | Off |
 | `--site-order` | Replay the carboxyl order of an earlier run (its `SITE_ORDER.csv`) instead of ranking. A shorter file hands the remaining steps to the ranking rule. | Off |
 | `--pbsa-nonlinear` | Use nonlinear PBSA (requires `--solver pbsa`). | Off (linear ICCG) |
 | `--keep-maps` | Keep potential DX maps produced at each APBS step. | Off |

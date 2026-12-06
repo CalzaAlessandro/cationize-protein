@@ -91,13 +91,23 @@ accessible, the probe radius is first set to zero and then every atom radius to
 0.25 Å, with a warning. The probe is a +1 charge; the rule has no fitted
 parameters and has not been calibrated against measured site reactivity.
 
-The order is a deterministic function of the coordinates, and the coordinates
-come from restrained minimization. Minimization repeats bit for bit only on the
-CPU platform with one thread (and on the Reference platform). Any other platform, a
-GPU or several CPU threads, finds slightly different minima on every launch, and
-two sites with nearly equal scores can swap. The run therefore writes
-`SITE_ORDER.csv`, and `--site-order` replays it on any machine or platform. A
-replayed step still records the ranking that the rule would have produced.
+By default the whole order is planned first, on the structure as supplied, before
+any minimization. At each planned step the chosen carboxyl group is replaced by its
+template, the steric rotation search places the new side chain, and the next
+ranking uses that unrelaxed structure. Protonation is the one supplied with the
+input. The plan therefore depends on the input structure and the settings, and not
+on the minimizer, the platform or the number of threads: a crystal structure can be
+used directly. The chain of substitutions that follows applies the planned order and
+minimizes after each step as before, so the saved structures are relaxed. The
+plan is stored in `REFERENCE.json` and in `SITE_ORDER.csv`; `internal/plan/`
+keeps the ranking of every planned step.
+
+`--relaxed-ranking` ranks each step on the minimized structure instead, so the
+choice follows the relaxation. The order is then a function of coordinates that
+repeat bit for bit only on the CPU platform with one thread (and on the Reference
+platform). Any other platform finds slightly different minima on every launch, and
+two sites with nearly equal scores can swap. Save `SITE_ORDER.csv` and pass it to
+`--site-order` to replay it on any machine or platform.
 
 New hydrogens and missing heavy atoms are placed with a fixed random seed on the
 OpenMM Reference platform, so preparation and the initial structure repeat
