@@ -67,6 +67,7 @@ class WorkflowConfig:
     threads: int = 1
     export_every_step: bool = False
     site_order_path: Path | None = None
+    relaxed_ranking: bool = False
 
 
 def stage_counts(total_groups: int, percentages=(25, 50, 75, 100)):
@@ -170,6 +171,7 @@ def validate_inputs(config: WorkflowConfig):
                      sphere_radius_A=float(config.sphere_radius_A),
                      site_selection=dict(rule=site_selection.SITE_RULE, tolerance_kBT=site_selection.TOLERANCE_KBT,
                                          window_A=site_selection.WINDOW_A,
+                                         ranking='relaxed' if config.relaxed_ranking else 'planned',
                                          replay_order_sha256=_sha(replay) if replay else None),
                      keep_maps=config.keep_maps, platform=config.platform, threads=config.threads,
                      export_every_step=config.export_every_step,
@@ -680,7 +682,7 @@ def _protonate(structure,directory,config,reference,previous=None):
     return structure,result
 
 
-def _mutate(structure, info, candidate, library, config, reference,directory=None):
+def _mutate(structure, info, candidate, library, config, reference,directory=None,*,relax=True):
     import parmed
     templates = parmed.amber.AmberOFFLibrary.parse(str(library))
     template = templates[candidate.target_spec['name']]
@@ -703,7 +705,8 @@ def _mutate(structure, info, candidate, library, config, reference,directory=Non
             protected_atoms=current.protected_atoms, disulfide_bonds=current.disulfide_bonds,
             beam_width=config.beam_width)
     current = inspect_structure(typed)
-    minimized, minimization = _minimize(typed,config,_reference_positions(current,reference),directory)
+    minimized, minimization = (_minimize(typed,config,_reference_positions(current,reference),directory)
+                               if relax else (typed, None))
     final, system = _vacuum_system(minimized,config.parameters_dir,config.force_field)
     final_info = inspect_structure(final)
     if len(final_info.residues) != len(info.residues) or sum(len(r.modified_groups) for r in final_info.residues) != sum(len(r.modified_groups) for r in info.residues) + 1:
@@ -739,9 +742,8 @@ def _carboxyl_groups(info):
     return groups
 
 
-def _one_step(structure, info, step, total_groups, steps_root, config, reference,previous_protonation=None,export=True,
-              forced_site=None):
-    attempt = _attempt_directory(steps_root, step)
+def _rank_sites(structure, info, step, total_groups, attempt, config):
+    """Score the remaining groups; returns (ordered rows, tied ids, ranking record, solver record)."""
     LOG.info('Step %d/%d: evaluating %s potential for %d remaining carboxyl groups',
              step,total_groups,config.solver.upper(),len(info.candidates))
     groups = _carboxyl_groups(info)
@@ -771,34 +773,82 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
             'ranking accessible sites first',
             step, total_groups, len(unavailable), config.probe_radius_A, ', '.join(unavailable),
         )
-    ranking_record = dict(rule=site_selection.SITE_RULE, rows=[asdict(row) for row in ranking], unavailable=unavailable)
+    record = dict(rule=site_selection.SITE_RULE, rows=[asdict(row) for row in ranking], unavailable=unavailable)
     if buried_fallback:
-        ranking_record['buried_fallback'] = True
+        record['buried_fallback'] = True
     if len(tied) > 1:
-        ranking_record['tied_at_top'] = tied
+        record['tied_at_top'] = tied
         LOG.warning('Step %d/%d: %d sites have the same score (symmetry copies); residue order selects %s from %s',
                     step, total_groups, len(tied), tied[0], ', '.join(tied))
-    by_id = {candidate.candidate_id: candidate for candidate in info.candidates}
-    if forced_site is not None:
-        if forced_site not in by_id:
-            raise WorkflowError(f'Site order step {step}: {forced_site} is not an unmodified carboxyl group of the current structure')
-        ranking_record['replayed'] = dict(site=forced_site, rule_choice=ranking[0].candidate_id if ranking else None)
-    elif not ranking:
-        raise WorkflowError('No accessible unmodified carboxyl group remains')
-    _json(attempt / 'ranking.json', ranking_record)
-    candidate = by_id[forced_site or ranking[0].candidate_id]
+    return ranking, tied, record, pb
+
+
+def _selection_record(info, step, candidate, ranking, tied, *, replayed):
+    """Row of SITE_ORDER.csv for ``candidate`` given the ranking it came from (may be empty)."""
     row = next((item for item in ranking if item.candidate_id == candidate.candidate_id), None)
     others = [item.score_kBT for item in ranking if item is not row]
     state = info.residues[candidate.residue_ordinal - 1]
-    selection = dict(step=step, candidate_id=candidate.candidate_id, chain=state.chain_id,
+    return row, dict(step=step, candidate_id=candidate.candidate_id, chain=state.chain_id,
                      residue=state.original_id or '', residue_name=state.input_name, group=candidate.group,
                      score_kBT=row.score_kBT if row else None,
                      gap_to_next_kBT=min(others) - row.score_kBT if row and others else None,
-                     tied_sites=len(tied), replayed=forced_site is not None,
+                     tied_sites=len(tied) if ranking else None, replayed=replayed,
                      rule_choice=ranking[0].candidate_id if ranking else None)
+
+
+def _plan_site_order(config, structure, reference, total_groups, count, directory):
+    """Order of the next ``count`` substitutions, ranked on the structure without any minimization.
+
+    The substituted residues are placed by the template and the steric rotation search only, so
+    the plan depends on the input structure and settings, not on the minimizer or the platform.
+    Protonation is the one supplied with the input.
+    """
+    directory = Path(directory)
+    if directory.exists():
+        failed = _attempt_directory(directory.parent / 'partial_plans', 0)
+        directory.rename(failed / 'plan')
+    selections = []
+    for step in range(1, count + 1):
+        info = inspect_structure(structure)
+        attempt = directory / f'{step:06d}'
+        attempt.mkdir(parents=True)
+        ranking, tied, record, _ = _rank_sites(structure, info, step, total_groups, attempt, config)
+        if not ranking:
+            raise WorkflowError('No accessible unmodified carboxyl group remains')
+        _json(attempt / 'ranking.json', record)
+        candidate = {c.candidate_id: c for c in info.candidates}[ranking[0].candidate_id]
+        _, selection = _selection_record(info, step, candidate, ranking, tied, replayed=False)
+        selections.append(selection)
+        LOG.info('Plan step %d: %s (score %.6g kBT)', step, candidate.candidate_id, ranking[0].score_kBT)
+        structure, _, _ = _mutate(structure, info, candidate, require_validated_template(config.parameters_dir, candidate),
+                                  config, reference, relax=False)
+    return selections
+
+
+def _one_step(structure, info, step, total_groups, steps_root, config, reference,previous_protonation=None,export=True,
+              forced_site=None, planned=None):
+    """One substitution. ``forced_site`` follows a site order file; ``planned`` is the plan row for this step."""
+    attempt = _attempt_directory(steps_root, step)
+    by_id = {candidate.candidate_id: candidate for candidate in info.candidates}
+    target = forced_site or (planned or {}).get('candidate_id')
+    pb = None
+    if target is None:
+        ranking, tied, ranking_record, pb = _rank_sites(structure, info, step, total_groups, attempt, config)
+        if not ranking:
+            raise WorkflowError('No accessible unmodified carboxyl group remains')
+        candidate = by_id[ranking[0].candidate_id]
+        row, selection = _selection_record(info, step, candidate, ranking, tied, replayed=False)
+    else:
+        if target not in by_id:
+            raise WorkflowError(f'Site order step {step}: {target} is not an unmodified carboxyl group of the current structure')
+        candidate, row = by_id[target], None
+        ranking_record = dict(rule=site_selection.SITE_RULE, rows=[], unavailable=[],
+                              followed=dict(site=target, source='site order file' if forced_site else 'plan'))
+        selection = planned if forced_site is None else _selection_record(info, step, candidate, [], [], replayed=True)[1]
+    _json(attempt / 'ranking.json', ranking_record)
     library = require_validated_template(config.parameters_dir, candidate)
     LOG.info('Step %d: %s -> %s (score %s kBT)', step, candidate.candidate_id,
-             candidate.target_spec['name'], 'n/a' if row is None else format(row.score_kBT, '.6g'))
+             candidate.target_spec['name'], 'n/a' if selection['score_kBT'] is None else format(selection['score_kBT'], '.6g'))
     final, system, mutation = _mutate(structure,info,candidate,library,config,reference,attempt/'minimum')
     final,protonation=_protonate(final,attempt/'protonation',config,reference,previous_protonation)
     final,system=_vacuum_system(final,config.parameters_dir,config.force_field)
@@ -811,7 +861,8 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
                               dict(step=step, modified_groups=modified, selected=asdict(candidate),
                                    score=asdict(row) if row else None, selection=selection, library_path=str(library.resolve()),
                                    library_sha256=_sha(library), mutation=mutation, PB=pb,
-                                   field_artifacts={path.name: _sha(path) for path in (attempt / 'pb').iterdir() if path.is_file()},
+                                   field_artifacts={path.name: _sha(path) for path in (attempt / 'pb').iterdir() if path.is_file()}
+                                                   if (attempt / 'pb').is_dir() else {},
                                    ranking_sha256=_sha(attempt / 'ranking.json'),
                                    protein_charge_e=float(updated.charges_e.sum()),protonation=protonation,
                                    parameters_dir=str(Path(config.parameters_dir).resolve()),force_field=config.force_field),
@@ -832,9 +883,9 @@ def _write_site_order(root, committed):
 def _warn_if_not_reproducible(config, replay):
     reproducible = config.engine != 'openmm' or config.platform == 'Reference' or (
         config.platform == 'CPU' and config.threads == 1)
-    if replay is None and not reproducible:
-        LOG.warning('OpenMM minimization on %s with %s is not bit-for-bit repeatable, and the site order follows '
-                    'the minimized structures. A repeated launch can choose another carboxylate order. Use CPU '
+    if config.relaxed_ranking and replay is None and not reproducible:
+        LOG.warning('Sites are ranked on minimized structures, and OpenMM minimization on %s with %s is not '
+                    'bit-for-bit repeatable. A repeated launch can choose another carboxylate order. Use CPU '
                     'with one thread, or replay a saved SITE_ORDER.csv with --site-order.',
                     config.platform, f'{config.threads} threads' if config.platform == 'CPU' else 'this device')
 
@@ -869,10 +920,19 @@ def run(config: WorkflowConfig):
             raise WorkflowError('This output directory already has an active workflow') from exc
         internal = root / 'internal'
         baseline = internal / 'baseline'
+
+        def site_plan():
+            """Order of all substitutions of this run, ranked before any minimization."""
+            if config.relaxed_ranking or replay is not None:
+                return None
+            return _plan_site_order(config, structure, reference, total, max(count for _, count in plan) - modified,
+                                    internal / 'plan')
+
         if new:
             _json(root / 'RUN.json', signature)
             _json(root / 'REFERENCE.json', dict(positions=reference, total_groups=total,
-                                               initial_modified_groups=modified, stages=plan))
+                                               initial_modified_groups=modified, stages=plan,
+                                               site_plan=site_plan()))
         from .residue_library import export_residue_library
         export_residue_library(config.parameters_dir,root/'residue_templates')
         if not (baseline/'STEP_COMPLETE.json').is_file():
@@ -884,10 +944,11 @@ def run(config: WorkflowConfig):
                 reference=_native_reference(initial)
                 expected=dict(positions=reference,total_groups=total,initial_modified_groups=modified,stages=plan)
                 if (root/'REFERENCE.json').exists():
-                    # JSON turns tuple plan entries into lists.
-                    if json.loads((root/'REFERENCE.json').read_text())!=json.loads(json.dumps(expected)):
+                    # JSON turns tuple plan entries into lists; the site plan is kept as written.
+                    stored={key:value for key,value in json.loads((root/'REFERENCE.json').read_text()).items() if key!='site_plan'}
+                    if stored!=json.loads(json.dumps(expected)):
                         raise WorkflowError('Incomplete baseline source reference changed')
-                else:_json(root/'REFERENCE.json',expected)
+                else:_json(root/'REFERENCE.json',dict(expected,site_plan=site_plan()))
             if baseline.exists():
                 if baseline.is_symlink() or not baseline.is_dir():raise WorkflowError('Unsafe incomplete baseline')
                 failed=_attempt_directory(internal/'partial_baselines',0)
@@ -940,10 +1001,14 @@ def run(config: WorkflowConfig):
             committed[step] = (checkpoint, record)
         if sorted(committed) != list(range(max(committed) + 1)):
             raise WorkflowError('Committed step history has a gap')
-        if replay is not None:
-            for number, (_, record) in committed.items():
-                if number and number <= len(replay) and record['selection']['candidate_id'] != replay[number - 1]:
-                    raise WorkflowError(f'Committed step {number} differs from the site order file')
+        planned = reference_record.get('site_plan') or []
+        if replay is None and not config.relaxed_ranking and reference_record.get('site_plan') is None:
+            raise WorkflowError('The run record has no site plan')
+        for number, (_, record) in committed.items():
+            if number and replay is not None and number <= len(replay) and record['selection']['candidate_id'] != replay[number - 1]:
+                raise WorkflowError(f'Committed step {number} differs from the site order file')
+            if number and number <= len(planned) and record['selection']['candidate_id'] != planned[number - 1]['candidate_id']:
+                raise WorkflowError(f'Committed step {number} differs from the site plan')
         # Reuse each historical checkpoint for the stage with its exact count.
         initial_count = reference_record['initial_modified_groups']
         maximum = max(count for _, count in plan)
@@ -967,7 +1032,8 @@ def run(config: WorkflowConfig):
                 structure,info,step+1,total,steps_root,config,reference,
                 previous_protonation=latest_record.get('protonation',{}).get('history',{}),
                 export=config.export_every_step or step+1 in stage_steps,
-                forced_site=replay[step] if replay is not None and step < len(replay) else None)
+                forced_site=replay[step] if replay is not None and step < len(replay) else None,
+                planned=planned[step] if step < len(planned) else None)
             step += 1
             committed[step] = (latest, latest_record)
             _write_site_order(root, committed)

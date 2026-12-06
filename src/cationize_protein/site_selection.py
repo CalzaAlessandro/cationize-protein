@@ -162,7 +162,8 @@ def render_site_order(records):
                          record['residue_name'], record['group'],
                          '' if record['score_kBT'] is None else f"{record['score_kBT']:.6f}",
                          '' if record['gap_to_next_kBT'] is None else f"{record['gap_to_next_kBT']:.6f}",
-                         record['tied_sites'], 'yes' if record['replayed'] else 'no'])
+                         '' if record['tied_sites'] is None else record['tied_sites'],
+                         'yes' if record['replayed'] else 'no'])
     return buffer.getvalue()
 
 

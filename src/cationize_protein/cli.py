@@ -86,6 +86,8 @@ def parser():
     execute.add_argument('--pb-spacing', type=float, default=.75, help='Maximum fine-grid spacing in Å')
     execute.add_argument('--sampling-spacing', '--grid-spacing', type=float, default=1., help='Lattice spacing inside the sampling spheres in Å')
     execute.add_argument('--sphere-radius', type=float, default=5., help='Radius of the sampling spheres around carboxyl oxygens in Å')
+    execute.add_argument('--relaxed-ranking', action='store_true',
+                         help='Rank every step on the minimized structure instead of planning the order on the input structure first; GPU and multithreaded runs can then differ between launches')
     execute.add_argument('--site-order', type=Path, help='Replay the carboxylate order of a previous run (its SITE_ORDER.csv) instead of ranking')
     execute.add_argument('--keep-maps', action='store_true', help='Retain every APBS potential DX map')
     execute.add_argument('--platform', choices=['CPU', 'auto', 'CUDA', 'OpenCL', 'Reference'], default='CPU',
@@ -333,7 +335,7 @@ def main(argv=None):
                                 sampling_spacing_A=args.sampling_spacing, keep_maps=args.keep_maps,
                                 platform=platform, beam_width=args.beam_width,
                                 sphere_radius_A=args.sphere_radius, threads=args.threads,
-                                export_every_step=args.export_every_step, site_order_path=args.site_order,
+                                export_every_step=args.export_every_step, site_order_path=args.site_order, relaxed_ranking=args.relaxed_ranking,
                                 max_iterations=args.max_iterations, restraint_kcal_A2=args.restraint,
                                 tolerance_kcal_A=args.tolerance,export_amber=args.export_amber,
                                 force_field=field,engine=engine,engine_executable=args.engine_executable,

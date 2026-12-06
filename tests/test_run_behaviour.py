@@ -27,10 +27,13 @@ class RunBehaviourTests(unittest.TestCase):
             steps = sorted((output/'internal/steps').glob('*/checkpoint'))
             self.assertEqual([(step/'exports').is_dir() for step in steps], [False, False, True])
             self.assertTrue((output/'100/exports/system.parm7').is_file())
-            ranking = json.loads(next((output/'internal/steps').glob('000001_*/ranking.json')).read_text())
+            ranking = json.loads((output/'internal/plan/000001/ranking.json').read_text())
             self.assertEqual(ranking['rule'], 'accessible-boltzmann-v1')
             self.assertNotIn('tied_at_top', ranking)
             self.assertEqual(read_site_order(output/'SITE_ORDER.csv')[0], ranking['rows'][0]['candidate_id'])
+            followed = json.loads(next((output/'internal/steps').glob('000001_*/ranking.json')).read_text())
+            self.assertEqual(followed['followed']['source'], 'plan')
+            self.assertEqual(len(json.loads((output/'REFERENCE.json').read_text())['site_plan']), 3)
             saved = (output/'run.toml').read_text()
             self.assertIn('protonation = "fixed"', saved)
             # The saved file reproduces the settings and therefore resumes the same run.
@@ -53,7 +56,7 @@ class RunBehaviourTests(unittest.TestCase):
             # A different order file is a different run, so the folder is not silently reused.
             self.assertEqual(self.run_peptide(replay), 1)
 
-    def test_replay_rejects_a_site_that_is_not_available_and_follows_the_rule_after_a_short_file(self):
+    def test_replay_rejects_a_site_that_is_not_available_and_ranks_after_a_short_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             reference = Path(tmp)/'reference'
             self.assertEqual(self.run_peptide(reference), 0)
@@ -64,7 +67,23 @@ class RunBehaviourTests(unittest.TestCase):
             short = Path(tmp)/'short.csv'
             short.write_text(f'step,candidate_id\n1,{order[0]}\n')
             self.assertEqual(self.run_peptide(Path(tmp)/'short', '--site-order', str(short)), 0)
-            self.assertEqual(read_site_order(Path(tmp)/'short/SITE_ORDER.csv'), order)
+            result = read_site_order(Path(tmp)/'short/SITE_ORDER.csv')
+            self.assertEqual((result[0], sorted(result)), (order[0], sorted(order)))
+
+    def test_default_order_is_planned_before_minimization_and_flag_ranks_on_relaxed_structures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            planned, threaded, relaxed = (Path(tmp)/name for name in ('planned', 'threaded', 'relaxed'))
+            self.assertEqual(self.run_peptide(planned), 0)
+            self.assertEqual(self.run_peptide(threaded, '--threads', '2'), 0)
+            # The plan does not depend on the minimizer settings.
+            self.assertEqual(read_site_order(planned/'SITE_ORDER.csv'), read_site_order(threaded/'SITE_ORDER.csv'))
+            self.assertNotIn(',,', (planned/'SITE_ORDER.csv').read_text().splitlines()[1])
+            self.assertTrue((planned/'internal/plan/000003/ranking.json').is_file())
+            self.assertEqual(self.run_peptide(relaxed, '--relaxed-ranking'), 0)
+            self.assertFalse((relaxed/'internal/plan').exists())
+            ranking = json.loads(next((relaxed/'internal/steps').glob('000001_*/ranking.json')).read_text())
+            self.assertTrue(ranking['rows'])
+            self.assertEqual(json.loads((relaxed/'RUN.json').read_text())['site_selection']['ranking'], 'relaxed')
 
     def test_hydrogen_placement_is_identical_between_runs(self):
         from cationize_protein.resources import default_parameters
