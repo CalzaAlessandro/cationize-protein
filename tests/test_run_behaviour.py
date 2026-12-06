@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from cationize_protein import cli
+from cationize_protein.site_selection import read_site_order
 
 PEPTIDE = Path(__file__).resolve().parents[1]/'examples/pdb_checks/reference_peptide.pdb'
 
@@ -27,12 +28,43 @@ class RunBehaviourTests(unittest.TestCase):
             self.assertEqual([(step/'exports').is_dir() for step in steps], [False, False, True])
             self.assertTrue((output/'100/exports/system.parm7').is_file())
             ranking = json.loads(next((output/'internal/steps').glob('000001_*/ranking.json')).read_text())
-            self.assertEqual(ranking['tied_at_top'][0], ranking['rows'][0]['candidate_id'])
+            self.assertEqual(ranking['rule'], 'accessible-boltzmann-v1')
+            self.assertNotIn('tied_at_top', ranking)
+            self.assertEqual(read_site_order(output/'SITE_ORDER.csv')[0], ranking['rows'][0]['candidate_id'])
             saved = (output/'run.toml').read_text()
             self.assertIn('protonation = "fixed"', saved)
             # The saved file reproduces the settings and therefore resumes the same run.
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cli.main(['run', '--config', str(output/'run.toml')]), 0)
+
+    def test_two_launches_give_the_same_site_order_and_a_saved_order_replays_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second, replay = (Path(tmp)/name for name in ('first', 'second', 'replay'))
+            self.assertEqual(self.run_peptide(first), 0)
+            self.assertEqual(self.run_peptide(second), 0)
+            self.assertEqual((first/'SITE_ORDER.csv').read_bytes(), (second/'SITE_ORDER.csv').read_bytes())
+            order = read_site_order(first/'SITE_ORDER.csv')
+            self.assertEqual(len(order), 3)
+            reverse = Path(tmp)/'reverse.csv'
+            reverse.write_text('step,candidate_id\n' + ''.join(f'{n},{site}\n' for n, site in enumerate(order[::-1], 1)))
+            self.assertEqual(self.run_peptide(replay, '--site-order', str(reverse)), 0)
+            self.assertEqual(read_site_order(replay/'SITE_ORDER.csv'), order[::-1])
+            self.assertEqual((replay/'SITE_ORDER.csv').read_text().count(',yes\n'), 3)
+            # A different order file is a different run, so the folder is not silently reused.
+            self.assertEqual(self.run_peptide(replay), 1)
+
+    def test_replay_rejects_a_site_that_is_not_available_and_follows_the_rule_after_a_short_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reference = Path(tmp)/'reference'
+            self.assertEqual(self.run_peptide(reference), 0)
+            order = read_site_order(reference/'SITE_ORDER.csv')
+            repeated = Path(tmp)/'repeated.csv'
+            repeated.write_text(f'step,candidate_id\n1,{order[0]}\n2,missing:site\n')
+            self.assertEqual(self.run_peptide(Path(tmp)/'bad', '--site-order', str(repeated)), 1)
+            short = Path(tmp)/'short.csv'
+            short.write_text(f'step,candidate_id\n1,{order[0]}\n')
+            self.assertEqual(self.run_peptide(Path(tmp)/'short', '--site-order', str(short)), 0)
+            self.assertEqual(read_site_order(Path(tmp)/'short/SITE_ORDER.csv'), order)
 
     def test_hydrogen_placement_is_identical_between_runs(self):
         from cationize_protein.resources import default_parameters

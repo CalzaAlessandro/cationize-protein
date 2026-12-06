@@ -4,6 +4,12 @@
 
 ### Behaviour changes
 
+- **New site ranking.** Each carboxyl group is sampled on a lattice fixed to the
+  group, with weights that change smoothly, and scored by its Boltzmann-weighted
+  accessible volume. Rotating the protein no longer changes the order, exact ties
+  are ordered by residue number and group instead of identifier text, and the single
+  lowest grid point no longer decides. Site orders differ from earlier versions
+  ([methods](docs/METHODS.md#progressive-site-ranking-and-steric-relaxation)).
 - Python 3.11 to 3.14. Python 3.10 lacks `tomllib`; 3.15 has no stable OpenMM build.
 - New hydrogens and missing atoms are placed with a fixed seed on the Reference
   platform. Earlier versions gave different coordinates on every run for inputs
@@ -20,7 +26,10 @@
 - `--config`, `--init-config`, `--write-config`; `run.toml` in every run folder.
 - `--platform auto`, `--threads`, `--sphere-radius`, `--grid-spacing`.
 - `install.py --with-apbs`.
-- `tied_at_top` in `ranking.json` and a log warning when sites share the lowest potential.
+- `SITE_ORDER.csv` in every run folder and `--site-order` (or `selection.site_order` in
+  the TOML file) to replay it on another machine or platform.
+- A warning at start when the minimization setting does not repeat bit for bit.
+- `ranking.json` records the rule, the volumes and `tied_at_top` for exact symmetry copies.
 
 ### Fixed
 

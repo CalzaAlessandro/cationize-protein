@@ -317,7 +317,7 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 
 | Flag | Purpose | Default |
 |---|---|---|
-| `--platform` | OpenMM platform: `CPU`, `auto` (a working CUDA, else OpenCL, else CPU), `CUDA`, `OpenCL` or `Reference`. GPU runs are not bit-for-bit reproducible. | `CPU` |
+| `--platform` | OpenMM platform: `CPU`, `auto` (a working CUDA, else OpenCL, else CPU), `CUDA`, `OpenCL` or `Reference`. Only `CPU` with one thread, and `Reference`, repeat bit for bit; other settings log a warning. | `CPU` |
 | `--threads` | OpenMM CPU threads. More than one is faster and not bit-for-bit reproducible. | `1` |
 | `--export-every-step` | Export and validate parameters at every substitution, not only at saved percentages. | Off |
 | `--temperature` | Temperature of the electrostatic calculation (K). | `298` K |
@@ -326,8 +326,9 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 | `--salt` | Monovalent salt concentration for potential ranking (M). | `0.15` M |
 | `--pb-ion-radius` | Electrolyte ion radius for PB (Å). | `2` Å |
 | `--pb-spacing` | Maximum fine-grid spacing for PB (Å). | `0.75` Å |
-| `--sampling-spacing` (alias `--grid-spacing`) | Spacing of the local candidate probe lattice (Å). | `1` Å |
+| `--sampling-spacing` (alias `--grid-spacing`) | Spacing of the probe lattice built around each carboxyl group (Å). | `1` Å |
 | `--sphere-radius` | Radius of candidate sampling spheres around carboxyl oxygens (Å). | `5` Å |
+| `--site-order` | Replay the carboxyl order of an earlier run (its `SITE_ORDER.csv`) instead of ranking. A shorter file hands the remaining steps to the ranking rule. | Off |
 | `--pbsa-nonlinear` | Use nonlinear PBSA (requires `--solver pbsa`). | Off (linear ICCG) |
 | `--keep-maps` | Keep potential DX maps produced at each APBS step. | Off |
 | `--beam-width` | Number of steric-search candidates retained. | `8` |

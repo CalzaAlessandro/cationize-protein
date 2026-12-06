@@ -14,11 +14,10 @@ import re
 import shutil
 import subprocess
 import time
-from typing import Mapping, Sequence
+from typing import Mapping
 
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
-from scipy.spatial import cKDTree
 
 from ._hashing import sha256_file as _sha_file
 
@@ -61,19 +60,11 @@ class APBSConfig:
 
 @dataclass(frozen=True)
 class CandidateGrid:
-    """Union of local spheres, per-candidate point indices, and ion exclusions."""
+    """Sample points, per-candidate point indices, and a mask of points to skip."""
 
     points: np.ndarray
     indices: dict[str, np.ndarray]
     blocked: np.ndarray
-
-
-@dataclass(frozen=True)
-class CandidateRank:
-    candidate_id: str
-    score_kBT_per_e: float
-    point_index: int
-    accessible_grid_points: int
 
 
 def _coordinates(values, name: str, *, allow_empty: bool = False) -> np.ndarray:
@@ -94,100 +85,6 @@ def _vector(values, size: int, name: str, *, nonnegative: bool = False) -> np.nd
     if nonnegative and np.any(array < 0):
         raise ValueError(f'{name} cannot contain negative values')
     return array
-
-
-def build_candidate_grid(
-    candidate_centers: Mapping[str, Sequence[Sequence[float]]],
-    coordinates, lj_radii_A, ion_radius_A: float, *, spacing_A: float = 1.0,
-    sphere_radius_A: float = 5.0, max_points: int = 5_000_000,
-) -> CandidateGrid:
-    """Sample the union of local spheres on a global lattice, blocking ion clashes.
-
-    A site may have several oxygen centers. IDs are opaque strings (for example
-    ``chain:residue:group``); separate groups sharing a residue remain separate.
-    A point is blocked when its distance to any atom is no greater than the
-    supplied LJ radius plus the ion radius. No PB radius is substituted for LJ.
-    """
-    xyz = _coordinates(coordinates, 'coordinates', allow_empty=True)
-    radii = _vector(lj_radii_A, len(xyz), 'lj_radii_A', nonnegative=True)
-    if not np.isfinite(ion_radius_A) or ion_radius_A < 0:
-        raise ValueError('ion_radius_A must be finite and nonnegative')
-    if any(not np.isfinite(x) or x <= 0 for x in (spacing_A, sphere_radius_A)):
-        raise ValueError('spacing and sphere radius must be finite and positive')
-    if not isinstance(max_points, int) or max_points < 1:
-        raise ValueError('max_points must be a positive integer')
-    if any(not isinstance(key, str) or not key for key in candidate_centers):
-        raise ValueError('Candidate IDs must be nonempty strings')
-    pieces, keys = [], []
-    total = 0
-    for candidate_id in sorted(candidate_centers):
-        centers = np.asarray(candidate_centers[candidate_id], dtype=float)
-        if centers.shape == (3,):
-            centers = centers.reshape(1, 3)
-        centers = _coordinates(centers, 'candidate centers')
-        spheres = []
-        for center in centers:
-            lower_float = np.ceil((center - sphere_radius_A) / spacing_A)
-            upper_float = np.floor((center + sphere_radius_A) / spacing_A)
-            # Reject extreme lattice indices before an integer cast can wrap.
-            if np.max(np.abs(np.r_[lower_float, upper_float])) > 2**52:
-                raise ValueError('Grid indices exceed exact integer range')
-            lower, upper = lower_float.astype(np.int64), upper_float.astype(np.int64)
-            extent = upper - lower + 1
-            if int(extent[0]) * int(extent[1]) * int(extent[2]) > max_points:
-                raise ValueError('Candidate sphere exceeds max_points')
-            lattice = np.stack(np.meshgrid(*(np.arange(a, b + 1) for a, b in zip(lower, upper)), indexing='ij'), axis=-1).reshape(-1, 3)
-            keep = np.linalg.norm(lattice * spacing_A - center, axis=1) <= sphere_radius_A + 1e-10
-            spheres.append(lattice[keep])
-        local = np.unique(np.concatenate(spheres), axis=0)
-        total += len(local)
-        if total > max_points:
-            raise ValueError('Candidate grid exceeds max_points')
-        pieces.append(local)
-        keys.append(candidate_id)
-    if not pieces:
-        return CandidateGrid(np.empty((0, 3)), {}, np.empty(0, dtype=bool))
-    lattice, inverse = np.unique(np.concatenate(pieces), axis=0, return_inverse=True)
-    points = lattice * spacing_A
-    blocked = np.zeros(len(points), dtype=bool)
-    if len(points):
-        tree = cKDTree(points)
-        for hits in tree.query_ball_point(xyz, radii + ion_radius_A):
-            blocked[hits] = True
-    indices, offset = {}, 0
-    for key, local in zip(keys, pieces):
-        indices[key] = inverse[offset:offset + len(local)]
-        offset += len(local)
-    return CandidateGrid(points, indices, blocked)
-
-
-def rank_candidates(scores, indices: Mapping[str, Sequence[int]], blocked):
-    """Return accessible local minima ordered by potential, then stable site ID.
-
-    Tied points select the smallest global point index. Unavailable IDs are
-    returned separately; a fully blocked sphere never acquires a score.
-    """
-    scores = np.asarray(scores, dtype=float)
-    mask = np.asarray(blocked, dtype=bool)
-    if scores.ndim != 1 or mask.shape != scores.shape or not np.isfinite(scores).all():
-        raise ValueError('scores and blocked must be matching finite vectors')
-    if any(not isinstance(key, str) or not key for key in indices):
-        raise ValueError('Candidate IDs must be nonempty strings')
-    rows, unavailable = [], []
-    for candidate_id in sorted(indices):
-        raw = np.asarray(indices[candidate_id])
-        if raw.ndim != 1 or (raw.size and not np.issubdtype(raw.dtype, np.integer)):
-            raise ValueError('Candidate indices must be integer vectors')
-        points = np.unique(raw.astype(np.int64))
-        if np.any(points < 0) or np.any(points >= len(scores)):
-            raise ValueError('Candidate index outside score vector')
-        valid = points[~mask[points]]
-        if not len(valid):
-            unavailable.append(candidate_id)
-            continue
-        best = int(valid[np.argmin(scores[valid])])
-        rows.append(CandidateRank(candidate_id, float(scores[best]), best, len(valid)))
-    return sorted(rows, key=lambda row: (row.score_kBT_per_e, row.candidate_id)), unavailable
 
 
 @dataclass(frozen=True)

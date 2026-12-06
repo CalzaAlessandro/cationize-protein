@@ -35,6 +35,7 @@ cationized_series/
   75/
   100/
   internal/                  per-step minimization, fields and restart evidence
+  SITE_ORDER.csv             carboxyl group chosen at every step
   RUN.json
   REFERENCE.json
   RUN_COMPLETE.json
@@ -108,6 +109,16 @@ form; `cationize-protein run --config series/run.toml` resumes the same run.
 Intermediate substitutions under `internal/steps/` keep their structures and
 audits. Parameter exports are written only for steps that match a requested
 percentage unless `--export-every-step` is set.
+
+## Site order
+
+`SITE_ORDER.csv` lists one row per substitution: step, site identifier, chain,
+residue number and name, group (`side` or `terminal`), score in kBT, the gap to
+the next best score, the number of sites tied at the best score, and whether the
+step replayed a saved order. It is rewritten after every committed step. Pass it
+to `--site-order` to repeat the same series on another machine or platform; the
+file may stop early, and later steps then follow the ranking rule.
+`internal/steps/*/ranking.json` holds the full ranking of every step.
 
 ## Individual residue libraries
 

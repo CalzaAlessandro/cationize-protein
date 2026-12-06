@@ -201,6 +201,7 @@ coordinates.
 | Amber | `25/exports/system.parm7`, `system.rst7` |
 | OpenMM | `25/exports/system.xml`, `state.json` |
 | GROMACS (`--formats gromacs`) | `25/exports/system.top`, `system.gro`, `protein.itp`, `forcefield.itp` |
+| Order of the substituted carboxyl groups | `SITE_ORDER.csv` (replay with `--site-order`) |
 | One modified residue (Amber OFF) | `residue_templates/ASC.lib`, `GLC.lib`, … |
 | Whole-protein library and parameters | `25/exports/protein.lib`, `parameters.frcmod`, `PARAMETERS.json` |
 
@@ -211,14 +212,13 @@ coordinates.
 
 - **Site ranking is a model.** The default solver is a screened Coulomb
   approximation. It chooses sites; it does not predict reaction rates.
-- **Close carboxyl groups can tie.** Their sampling spheres overlap, so they can
-  share one potential minimum. The identifier order then decides. The log and
-  `ranking.json` list the tied sites.
-- **The site order depends on the grid.** The score is the lowest potential on a
-  1 Å lattice fixed in space. Along the HSA series, rigid rotations kept the same
-  site in 149 of 279 trials, and a 0.5 Å lattice agreed in 43 of 93 decisions
-  (screened Coulomb). Do not read the order of intermediate substitutions as a
-  converged result.
+- **The order repeats exactly only on CPU with one thread.** The ranking rule is
+  independent of orientation and gives the same order for the same structure.
+  The structures come from minimization, which repeats bit for bit only on one
+  CPU thread. A GPU or several threads can swap sites whose scores are nearly
+  equal, so two launches may differ. Keep `SITE_ORDER.csv` and pass it to
+  `--site-order` to run the same series on another machine
+  ([how](docs/METHODS.md#progressive-site-ranking-and-steric-relaxation)).
 - **Parameters are preliminary.** The 32 residue states carry fitted RESP charges
   with transferred bonded terms ([methods](docs/METHODS.md),
   [validation](docs/VALIDATION.md)).
