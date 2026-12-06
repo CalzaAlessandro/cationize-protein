@@ -11,13 +11,43 @@ the placement seed added, using the reference peptide, crambin (1CRN), lysozyme
 every step, and files at the saved percentages matched byte for byte apart from
 the date line of the Amber topology and its checksum record.
 
-A complete HSA series ran on an Apple M3 Pro GPU: 99 of 99 substitutions,
-net charges of −14, +36, +86, +134 and +183 e at 0, 25, 50, 75 and 100%, 17
-disulfides retained, and every saved export passing its round-trip check.
-His67 changed from HIP to HIE after substitution 93. Twelve steps had an exact
-tie at the lowest potential. GPU minimization is not deterministic: two ten-step
-runs of the previous and current code exchanged the order of two sites (steps 6
-and 7).
+A complete HSA series ran on an Apple M3 Pro GPU with the previous ranking rule:
+99 of 99 substitutions, net charges of −14, +36, +86, +134 and +183 e at 0, 25, 50,
+75 and 100%, 17 disulfides retained, and every saved export passing its round-trip
+check. His67 changed from HIP to HIE after substitution 93. Twelve steps had an
+exact tie at the lowest potential. That rule was replaced as described below.
+
+### Site selection - 6 December 2026
+
+The group-fixed ranking with the Boltzmann-weighted accessible-volume score
+([methods](METHODS.md#progressive-site-ranking-and-steric-relaxation)) was checked
+on screened Coulomb potentials. All runs used the reference HSA structure
+(1N5U) or the protein named.
+
+| Check | Result |
+|---|---|
+| 8 random rotations and translations of 9 structures (crambin, ubiquitin, insulin, lysozyme, haemoglobin, lactoferrin, IgG, α-hemolysin, HSA; 3 to 266 sites) | Same order in 72 of 72 trials; largest score change 6 × 10⁻¹² kBT |
+| Exact ties at the best score, first step of the same 9 structures | None |
+| Crambin and ubiquitin, two launches each on one CPU thread (Mac) | `SITE_ORDER.csv` byte-identical |
+| Reference peptide, two launches on the Reference platform | Same order and final PDB |
+| Crambin on one CPU thread, Mac and Linux | Same order; step scores differ by up to 0.035 kBT |
+| Ubiquitin on one CPU thread, Mac and Linux | Same site in 12 of 12 steps |
+| Lysozyme, Mac GPU (two launches) and Linux on 4 CPU threads | Same order in all three |
+| Crambin rigidly rotated and translated, then run end to end | Same order of 3 sites |
+| Lysozyme replayed on Linux from the Mac GPU `SITE_ORDER.csv` | 10 of 10 steps replayed |
+| HSA, 99 of 99 substitutions on the Mac GPU | Completed; buried-site fallback used in steps 96 to 99; charges −14, +36, +86, +134, +183 e |
+| HSA, three 20-step launches on the Mac GPU | Same site at 11, 12 and 14 of 20 positions between pairs; the set of 20 sites identical in all three, sets at 5 and 10 identical, at 15 identical in one of three pairs |
+
+On the GPU, two sites with nearly equal scores swapped between launches (for
+example the gap at step 6 was 0.0002 and 0.0013 kBT). Minimization on eight CPU
+threads, with or without `DeterministicForces`, also gave different coordinates on
+every launch (lysozyme, up to 0.3 Å); on OpenCL, repeated minimizations of lysozyme
+and HSA differed by up to 0.7 and 1.4 Å. Only one CPU thread repeated exactly, at
+the cost of 144 s per lysozyme minimization against about 1 s on the GPU. A saved
+`SITE_ORDER.csv` is therefore the only way to repeat a GPU series.
+
+Tests of the rule use a synthetic carboxylate system; the 99-step HSA series has
+no measured site reactivity to compare against, and the rule is not calibrated.
 
 ### External programs
 
