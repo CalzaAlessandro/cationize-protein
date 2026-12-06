@@ -45,6 +45,8 @@ FIELDS = (
     ('minimization', 'tolerance_kcal_mol_A', 'tolerance', 'float', 'RMS force target'),
     ('minimization', 'max_iterations', 'max_iterations', 'int', ''),
     ('sterics', 'beam_width', 'beam_width', 'int', 'Rotamer search width'),
+    ('selection', 'relaxed_ranking', 'relaxed_ranking', 'bool', 'Rank on the minimized structure at every step'),
+    ('selection', 'site_order', 'site_order', 'path', 'Replay the order in a previous SITE_ORDER.csv'),
 )
 
 

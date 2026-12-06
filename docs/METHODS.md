@@ -69,22 +69,45 @@ APBS and Amber PBSA provide optional Poisson-Boltzmann calculations; APBS uses
 the nonlinear equation with solute/solvent dielectric constants 2/78.5.
 Solver identity and settings are recorded for every run, and an existing run
 retains its recorded solver on resumption. The models can rank sites differently.
-Candidate sampling
-uses a 1 Å lattice in the union of 5 Å spheres around its two carboxylate
-oxygens. Points overlapping atomic LJ exclusion radii plus the explicitly
-selected positive-probe radius are removed. The most negative accessible
-local potential ranks first; deterministic identifiers break exact ties.
 
-Exact ties are common: carboxyl groups closer than two sampling radii share grid
-points, so their minima can coincide. The log and `ranking.json`
-(`tied_at_top`) report these cases; the identifier order still selects the site.
-The lattice is also fixed in the coordinate frame. In a prototype study of the
-first 93 substitutions of an HSA series with screened Coulomb, the selected site
-was unchanged in 149 of 279 rigid rotations and in 43 of 93 decisions when the
-spacing was halved to 0.5 Å. The composition of intermediate levels is therefore
-not converged with respect to the lattice; the 0 and 100% compositions do not
-depend on it. APBS and PBSA use the same selection step and were not tested this
-way.
+Every remaining carboxyl group is sampled on its own 1 Å lattice, built in axes
+attached to the group (its carbon and two oxygens) and covering the union of 5 Å
+spheres around the two oxygens. A point carries a weight between 0 and 1. The weight
+falls smoothly over ±0.25 Å at the sphere edge and at the contact distance of every
+atom (LJ half-Rmin plus the explicitly selected positive-probe radius). The score of a
+group is
+
+    score = −ln [ Σ w · exp(−φ) · h³ ]   (kBT; φ in kBT/e, h = lattice spacing in Å)
+
+the Boltzmann-weighted accessible volume of a unit positive probe near the group.
+The lowest score ranks first, so an open site with a favourable potential beats a
+hindered one, and no single grid point decides. Because the lattice follows the
+group, rotating or translating the protein does not change a score (the largest
+change over 72 random rotations of nine proteins was 6 × 10⁻¹² kBT), and a
+small coordinate change moves a score by a small amount. Sites whose scores agree
+within 10⁻⁶ kBT, which happens only for symmetry copies, are ordered by residue
+ordinal and group name, never by the text of an identifier. When no site is
+accessible, the probe radius is first set to zero and then every atom radius to
+0.25 Å, with a warning. The probe is a +1 charge; the rule has no fitted
+parameters and has not been calibrated against measured site reactivity.
+
+By default the whole order is planned first, on the structure as supplied, before
+any minimization. At each planned step the chosen carboxyl group is replaced by its
+template, the steric rotation search places the new side chain, and the next
+ranking uses that unrelaxed structure. Protonation is the one supplied with the
+input. The plan therefore depends on the input structure and the settings, and not
+on the minimizer, the platform or the number of threads: a crystal structure can be
+used directly. The chain of substitutions that follows applies the planned order and
+minimizes after each step as before, so the saved structures are relaxed. The
+plan is stored in `REFERENCE.json` and in `SITE_ORDER.csv`; `internal/plan/`
+keeps the ranking of every planned step.
+
+`--relaxed-ranking` ranks each step on the minimized structure instead, so the
+choice follows the relaxation. The order is then a function of coordinates that
+repeat bit for bit only on the CPU platform with one thread (and on the Reference
+platform). Any other platform finds slightly different minima on every launch, and
+two sites with nearly equal scores can swap. Save `SITE_ORDER.csv` and pass it to
+`--site-order` to replay it on any machine or platform.
 
 New hydrogens and missing heavy atoms are placed with a fixed random seed on the
 OpenMM Reference platform, so preparation and the initial structure repeat

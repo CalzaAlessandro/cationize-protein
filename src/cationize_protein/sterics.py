@@ -158,6 +158,11 @@ def overlap_score(coordinates, bonds, lj_radii_A, moving_atoms, *, scale: float 
     return _score(xyz, moving, threshold, _exclusions(graph, moving))
 
 
+def _quantized(score: float) -> float:
+    """Nine significant digits: rotamers related by symmetry tie despite platform rounding noise."""
+    return float(f'{score:.9g}')
+
+
 def _rotate(coordinates, rotation: Rotation, angle: int):
     if angle == 0:
         return coordinates.copy()
@@ -187,7 +192,8 @@ def choose_rotamer(
     """Return copied coordinates and a deterministic 60° beam-search report.
 
     The explicit bond order determines the sequence of rotations. Stable angle
-    tuple ordering resolves tied scores. Every covalent length is verified and
+    tuple ordering resolves tied scores; scores are compared to nine significant
+    digits so that symmetry-equivalent rotamers tie on every platform. Every covalent length is verified and
     protected coordinates remain unchanged. The original pose is retained when
     necessary to guarantee a nonincreasing score. Perform physical minimization
     separately; a low geometric overlap score is not structural validation.
@@ -219,9 +225,9 @@ def choose_rotamer(
             for angle in (0, 60, 120, 180, 240, 300):
                 new = _rotate(old, rotation, angle)
                 candidates.append((_score(new, moving, threshold, excluded), angles + (angle,), new))
-        beam = sorted(candidates, key=lambda item: (item[0], item[1]))[:beam_width]
-    final, angles, result = min(beam, key=lambda item: (item[0], item[1]))
-    if final > initial:
+        beam = sorted(candidates, key=lambda item: (_quantized(item[0]), item[1]))[:beam_width]
+    final, angles, result = min(beam, key=lambda item: (_quantized(item[0]), item[1]))
+    if _quantized(final) > _quantized(initial):
         final, angles, result = initial, (0,) * len(axes), xyz.copy()
     for i, j in bonds:
         if not np.isclose(np.linalg.norm(result[i] - result[j]), np.linalg.norm(xyz[i] - xyz[j]), rtol=1e-10, atol=1e-8):

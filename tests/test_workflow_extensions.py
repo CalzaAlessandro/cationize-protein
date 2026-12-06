@@ -55,6 +55,7 @@ class ExtensionTests(unittest.TestCase):
                 (directory/'STEP_COMPLETE.json').write_text(json.dumps(record));return record
             def read(directory):return NS(),NS(),json.loads((directory/'STEP_COMPLETE.json').read_text())
             with patch('cationize_protein.workflow._initial_structure',return_value=(NS(),NS())), \
+                 patch('cationize_protein.workflow._plan_site_order', return_value=[]), \
                  patch('cationize_protein.workflow._minimize',return_value=(NS(),{})), \
                  patch('cationize_protein.workflow._vacuum_system',return_value=(NS(),NS())), \
                  patch('cationize_protein.workflow.inspect_structure',return_value=info), \

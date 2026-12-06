@@ -8,8 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from cationize_protein.electrostatics import (
-    APBSConfig, APBSError, DXGrid, build_candidate_grid, rank_candidates,
-    read_dx, run_apbs,
+    APBSConfig, APBSError, DXGrid, read_dx, run_apbs,
 )
 
 
@@ -53,32 +52,6 @@ class DXTests(unittest.TestCase):
             path.write_text(DX)
             with self.assertRaises(ValueError):
                 read_dx(path, max_items=7)
-
-
-class CandidateTests(unittest.TestCase):
-    def test_spheres_keep_chain_group_identity_and_exclude_ion_overlap(self):
-        grid = build_candidate_grid({'B:42:side': [[0, 0, 0]],
-                                     'A:42:term': [[0, 0, 0], [10, 0, 0]]},
-                                    [[0, 0, 0]], [1.0], 1.0, spacing_A=5)
-        self.assertEqual(set(grid.indices), {'A:42:term', 'B:42:side'})
-        origin = int(np.flatnonzero(np.all(grid.points == 0, axis=1))[0])
-        self.assertTrue(grid.blocked[origin])
-        self.assertEqual(len(grid.indices['B:42:side']), 7)
-        self.assertEqual(len(grid.indices['A:42:term']), 13)
-        self.assertTrue(np.all(np.linalg.norm(grid.points[grid.indices['B:42:side']], axis=1) <= 5))
-
-    def test_ranking_uses_accessible_minimum_and_stable_id_ties(self):
-        scores = np.array([-100., -3., -3., -1.])
-        rows, unavailable = rank_candidates(scores, {'z': [0, 3], 'b': [2], 'a': [1], 'none': [0]}, [True, False, False, False])
-        self.assertEqual([row.candidate_id for row in rows], ['a', 'b', 'z'])
-        self.assertEqual([row.point_index for row in rows], [1, 2, 3])
-        self.assertEqual(unavailable, ['none'])
-        self.assertEqual(rows[2].score_kBT_per_e, -1)
-
-    def test_sampling_inputs_reject_invalid_radii_and_nonfinite_values(self):
-        for radii, ion in [([-1.], 1.), ([1.], -1.), ([float('nan')], 1.)]:
-            with self.subTest(radii=radii, ion=ion), self.assertRaises(ValueError):
-                build_candidate_grid({'a': [[0, 0, 0]]}, [[0, 0, 0]], radii, ion)
 
 
 class APBSRunnerTests(unittest.TestCase):
