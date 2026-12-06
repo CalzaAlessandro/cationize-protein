@@ -244,22 +244,34 @@ zero-dependency path requires no external installs and eliminates per-site
 large proteins orders of magnitude faster.
 
 Optional external solvers (`--solver apbs`, `--solver pbsa`, and Amber
-`--engine amber` / `sander` / `pmemd`) solve the nonlinear/linear
-Poisson-Boltzmann equation with explicit low/high solute/solvent dielectric
-boundaries. Across exposed surface carboxylates, `coulomb`, `apbs`, and `pbsa`
-show strong ranking agreement; use `apbs` or `pbsa` when buried or
-cleft-embedded sites with strong dielectric focusing matter, noting the added
-install footprint and runtime ([docs/OPTIONAL_SOFTWARE.md](docs/OPTIONAL_SOFTWARE.md)).
+`--engine amber` / `sander` / `pmemd`) solve the linear or nonlinear
+Poisson–Boltzmann equation with explicit solute/solvent dielectric boundaries
+(`ε_in = 2`, `ε_out = 78.5`). Across exposed surface carboxylates, `coulomb`,
+`apbs`, and `pbsa` show strong ranking agreement; use `apbs` or `pbsa` when
+buried or cleft-embedded sites with strong dielectric focusing matter, noting
+higher runtime (`O(L³/h³)` in grid points), higher memory footprint, and the
+external install ([docs/OPTIONAL_SOFTWARE.md](docs/OPTIONAL_SOFTWARE.md)).
+
+### Accuracy, speed, and workflow trade-offs
+
+| Choice | Fast default | Higher physical detail / constraint | Measured trade-off |
+|---|---|---|---|
+| Electrostatics solver | `coulomb` (analytical, incremental) | `apbs` or `pbsa` (3D PB grid) | On 129-aa `1AKI` (16-core CPU): planning takes `0.96 s` (`coulomb`, `250 MiB` RSS) vs `8.4 s` (`apbs`, ~9× slower planning, `576 MiB` RSS) and `12.3 s` (`pbsa`, ~13× slower planning); `--relaxed-ranking` multiplies PB cost across every step |
+| Hardware / platform | `--platform auto` (`CUDA` / `OpenCL`) | `--platform CPU` (`--threads auto` or `1`) | GPU cuts 1-step minimization on HSA `1N5U` to `33.3 s` (M3 Pro `OpenCL`) / `42.0 s` (L40S `CUDA`) vs `456.7 s` (M3 Pro 8-thread `CPU`); 16-thread vs 1-thread CPU is ~6.7–6.9× faster (`1UBQ`: `130.6 s` vs `870.2 s`; `1AKI`: `225.1 s` vs `1,559.4 s`) |
+| Minimization engine | `openmm` (GPU or multi-thread CPU) | `sander` / `pmemd` (serial Amber) | Native Amber GBn2 runs single-threaded CPU: `1KF5` 1 step takes `93.3 s` (`sander`, vs `51.3 s` for all 11 steps on L40S `CUDA`); `1UBQ` 1 step takes `65.4 s` (`pmemd`) / `73.2 s` (`sander`) vs `30.6 s` (OpenMM 16-core CPU) / `4.8 s` (M3 Pro GPU) |
+| Ranking strategy | `planned` (input structure) | `--relaxed-ranking` (each minimum) | `planned` repeats identically across CPUs/GPUs and uses incremental `coulomb`; on `1UBQ`, `planned` vs `--relaxed-ranking` agrees strongly (Kendall `τ = 0.88`, `p = 5.3 × 10⁻⁶`, 100% set overlap at 75–100%) |
+| Restraints | `--restraint-atoms backbone` | `--restraint-atoms heavy` | `heavy` anchors crystal side chains at `0.04–0.07 Å` RMSD (vs `0.32–0.37 Å`) and converges slightly faster (`1N5U`: `29.1 s` vs `33.3 s`) |
+| Force field | `ff14SB` | `ff19SB` (with backbone CMAP) | `ff19SB` adds backbone CMAP terms (exported to Amber/OpenMM/GROMACS) at ~10% runtime overhead (`1UBQ` full, 16-core CPU: `150.0 s` vs `135.7 s`) |
 
 ## Speed and size
 
-Default planned mode picks up to 8 CPU threads automatically (`CPU`) or GPU
-(`CUDA`/`OpenCL` when available via `--platform auto`), evaluates only modified
-residue nonbonded terms in `O(1)` during planning, incrementally updates
-screened-Coulomb potentials across unaffected sites, runs `export_system`
-single-point validation on multi-threaded CPU (with `Reference` float64 fallback),
-collapses duplicate Amber `parm7` dihedral types, deduplicates PROPKA mappings,
-writes compact JSON, and hardlinks stage checkpoints.
+Default planned mode picks a GPU (`CUDA`/`OpenCL`) or up to 8 CPU threads via
+`--platform auto`, evaluates only modified residue nonbonded terms in `O(1)`
+during planning, incrementally updates screened-Coulomb potentials across
+unaffected sites, validates exports on multi-threaded CPU (with `Reference`
+float64 fallback), collapses duplicate Amber `parm7` dihedral types,
+deduplicates PROPKA mappings, writes compact JSON, and hardlinks stage
+checkpoints.
 
 Measured on **Apple M3 Pro** (`--platform auto`, OpenCL GPU + multi-threaded CPU,
 `coulomb`, `ff14SB`, `propka`, December 2026):
@@ -275,6 +287,17 @@ Measured on **Apple M3 Pro** (`--platform auto`, OpenCL GPU + multi-threaded CPU
 | IgG2a (`1IGT`) | 1,316 | 20,149 | 109.6 s | — | 222.6 MiB | 16/16 insertion codes kept; 297 `parm7` dihedral types (from 53,549) |
 | α-Hemolysin (`7AHL`) | 2,051 | 32,305 | 224.2 s | — | 355.8 MiB | 3.3× less disk; 273 `parm7` dihedral types (from 85,036) |
 | β-Galactosidase (`1DP0`) | 4,044 | 63,390 | 874.2 s | — | 737.5 MiB | 3.5× less disk (from 2.6 GiB); `prepare` 108.3 s; 288 dihedral types |
+
+Measured on **NVIDIA L40S (`CUDA`, Ciamician HPC)** (`openmm 8.6.1`, `openmm-cuda-12`, AmberTools 25):
+
+| System | Configuration | Wall time | On-disk size (`du -sk`) |
+|---|---|---|---|
+| RNase A (`1KF5`) | Full 0–100% (11 steps, `amber + openmm + gromacs`, `--platform auto` → `CUDA`) | 51.3 s | 86.0 MiB |
+| RNase A (`1KF5`) | Full 0–100% (`ff19SB`, `--restraint-atoms heavy`, `CUDA`) | 31.1 s | 68.4 MiB |
+| RNase A (`1KF5`) | 1 step (`--solver pbsa`, `--platform CUDA`) | 19.4 s | 20.8 MiB |
+| RNase A (`1KF5`) | 1 step (`--engine sander`, serial CPU) | 93.3 s | 22.1 MiB |
+| HSA (`1N5U`) | 1 step (`CUDA`) / 10 steps planned (`CUDA`) | 42.0 s / 119.2 s | 101.2 MiB / 262.3 MiB |
+| IgG2a (`1IGT`) | 1 step (`CUDA`, vs 1,868.3 s pre-optimization 64-core CPU) | 96.7 s | 223.7 MiB |
 
 For exact bit-for-bit reproducibility on one machine during `--relaxed-ranking`,
 pass `--platform CPU --threads 1`; otherwise default planned ranking on the
