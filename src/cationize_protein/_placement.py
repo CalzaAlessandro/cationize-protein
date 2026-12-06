@@ -11,11 +11,23 @@ import random
 
 @contextmanager
 def reproducible_placement(seed=0):
-    """Yield the Reference platform with a fixed seed; restore the caller's generator."""
+    """Yield a deterministic placement platform (CPU Threads=1, else Reference) with fixed seed."""
     from openmm import Platform
+
     state = random.getstate()
     random.seed(seed)
+    cpu = None
+    previous_threads = None
     try:
-        yield Platform.getPlatformByName('Reference')
+        try:
+            cpu = Platform.getPlatformByName('CPU')
+            previous_threads = cpu.getPropertyDefaultValue('Threads')
+            cpu.setPropertyDefaultValue('Threads', '1')
+            platform = cpu
+        except Exception:
+            platform = Platform.getPlatformByName('Reference')
+        yield platform
     finally:
+        if cpu is not None and previous_threads is not None:
+            cpu.setPropertyDefaultValue('Threads', previous_threads)
         random.setstate(state)

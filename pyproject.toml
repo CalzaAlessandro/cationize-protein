@@ -6,17 +6,38 @@ build-backend = "setuptools.build_meta"
 name = "cationize-protein"
 version = "0.1.0"
 description = "Progressive electrostatic-guided protein carboxyl amidation"
+readme = "README.md"
 license = "Apache-2.0"
 authors = [{ name = "Alessandro Calza" }]
+keywords = ["protein engineering", "cationization", "amber", "openmm", "gromacs", "electrostatics", "propka"]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
 # OpenMM publishes no stable wheels for 3.15 yet; raise the ceiling when it does.
 requires-python = ">=3.11,<3.15"
 # PDBFixer 1.12 uses an OpenMM internal that 8.7 removes.
 dependencies = ["numpy>=1.26", "scipy>=1.11", "ParmEd>=4.3", "openmm>=8.6,<8.7", "propka>=3.5", "pdbfixer>=1.12,<2"]
 
+[project.urls]
+Homepage = "https://github.com/CalzaAlessandro/cationize-protein"
+Repository = "https://github.com/CalzaAlessandro/cationize-protein"
+Documentation = "https://github.com/CalzaAlessandro/cationize-protein/tree/main/docs"
+Issues = "https://github.com/CalzaAlessandro/cationize-protein/issues"
+
 [project.scripts]
 cationize-protein = "cationize_protein.cli:main"
 
 [project.optional-dependencies]
+cuda = ["openmm[cuda12]>=8.6,<8.7; sys_platform == 'linux'"]
 parameterization = ["rdkit"]
 
 [tool.setuptools.packages.find]

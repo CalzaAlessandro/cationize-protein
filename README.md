@@ -1,7 +1,7 @@
 <h1 align="center">cationize-protein</h1>
 
-Build progressively cationized proteins and export structures and parameters
-for Amber, OpenMM or GROMACS.
+Build progressively cationized proteins and export validated structures and
+force-field topologies for Amber, OpenMM, and GROMACS.
 
 <p align="center">
   <a href="https://doi.org/10.5281/zenodo.24119586"><img src="https://img.shields.io/badge/Archive-10.5281%2Fzenodo.24119586-2457A7?style=flat" alt="Archive DOI: 10.5281/zenodo.24119586"></a>
@@ -21,9 +21,11 @@ for Amber, OpenMM or GROMACS.
 ## Contents
 
 - [What it does](#what-it-does)
-- [Quick start](#quick-start)
+- [Install and quick start](#install)
 - [Your own protein](#your-own-protein)
+- [Crystal structures and docking pipelines](#crystal-structures-and-docking)
 - [Settings and configuration file](#settings-and-configuration-file)
+- [Built-in vs external solvers](#built-in-vs-external-solvers)
 - [Speed and size](#speed-and-size)
 - [Outputs](#outputs)
 - [Limits to know before using results](#limits-to-know-before-using-results)
@@ -31,8 +33,8 @@ for Amber, OpenMM or GROMACS.
 - [Citation](#citation)
 
 > [!NOTE]
-> Parameters, charges and topologies are preliminary. Read the
-> [validation notes](docs/VALIDATION.md) before using them in simulations.
+> Parameters, charges, and topologies are preliminary. Read the
+> [validation notes](docs/VALIDATION.md) before using them in production simulations.
 
 <a id="methods-and-validation"></a>
 <a id="how-it-works"></a>
@@ -41,17 +43,20 @@ for Amber, OpenMM or GROMACS.
 
 Chemical cationization turns carboxylic acids (`Asp` and `Glu` side chains and
 the biological C-terminus) into positively charged aminoethyl-amides
-(`-C(=O)-NH-CH₂-CH₂-NH₃⁺`). Each modified site goes from `-1` to `+1`.
+(`-C(=O)-NH-CH₂-CH₂-NH₃⁺`). Each modified site shifts formal charge from `-1` to `+1`.
 
-The program modifies one site at a time until it reaches the percentages you ask
-for (`0`, `25`, `50`, `75` and `100` by default):
+Starting from a native structure, `cationize-protein` modifies one site at a
+time until it reaches the cumulative levels you request (`0`, `25`, `50`, `75`,
+and `100` by default):
 
-1. **Rank** the remaining carboxyl groups by the electrostatic potential around
-   them and take the most negative accessible one.
-2. **Amidate** it with a fitted RESP residue template and rotate side-chain
-   bonds to relieve clashes. The backbone and disulfides stay fixed.
-3. **Minimize** in implicit solvent (GBn2) with restraints on the native backbone.
-4. **Check protonation** of native residues with PROPKA at your pH.
+1. **Rank** remaining carboxylates by solvent-accessible electrostatic potential
+   around their oxygens and pick the most negative site.
+2. **Amidate** it with a fitted RESP residue template and run a deterministic
+   60° side-chain rotamer search to relieve steric clashes.
+3. **Minimize** in OpenMM GBn2 implicit solvent with positional restraints on
+   either native backbone/disulfides (`backbone`, MD default) or all native
+   crystal heavy atoms (`heavy`, docking mode).
+4. **Audit protonation** of native titratable groups with PROPKA at your target pH.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hsa_workflow_dark.gif">
@@ -64,24 +69,56 @@ panels are fixed illustrative examples ([image details](examples/HSA/README.md#f
 <a id="getting-started"></a>
 <a id="install"></a>
 
-## Quick start
+## Install and quick start
 
-You need Python 3.11 to 3.14 (3.12 recommended) on macOS or Linux. Windows is
-not supported, and OpenMM has no stable build for Python 3.15 yet.
+Supports Python 3.11–3.14 (3.12 recommended) on macOS and Linux. Runs **directly
+out of the box** using pure-Python/OpenMM defaults (`openmm`, `coulomb`,
+`ff14SB`, `propka`, `--platform auto`, `--threads auto`) with no external
+executables and no interactive prompts.
 
-```bash
-git clone https://github.com/CalzaAlessandro/cationize-protein.git
-cd cationize-protein
+### Option A: Direct install from GitHub (`pip` or `uv`)
+
+```sh
 python3.12 -m venv .venv          # or: uv venv --seed -p 3.12
 source .venv/bin/activate
-python -m pip install .
+pip install git+https://github.com/CalzaAlessandro/cationize-protein.git
+
+# Linux with an NVIDIA GPU (plain PyPI openmm ships CPU and Reference only):
+pip install "cationize-protein[cuda] @ git+https://github.com/CalzaAlessandro/cationize-protein.git"
+cationize-protein doctor
+```
+
+Note on macOS python.org installers without system CA certificates: if `fetch` reports `CERTIFICATE_VERIFY_FAILED`, run `Install Certificates.command` once or set `SSL_CERT_FILE=/etc/ssl/cert.pem`.
+
+From a local clone (or for editable development), run `pip install .` (or
+`pip install -e .`), then verify with the bundled 3-residue peptide quickstart:
+
+```sh
+git clone https://github.com/CalzaAlessandro/cationize-protein.git
+cd cationize-protein
 python examples/quickstart/run_quickstart.py --output-dir work/quickstart
 ```
 
-The example cationizes an Asp–Glu–Leu peptide in a few seconds and needs no
-external programs ([expected output](docs/QUICKSTART.md)). ParmEd has no
-prebuilt wheel, so installation needs a C++ compiler on systems that lack one.
-Conda and the bootstrap script are described in [docs/INSTALL.md](docs/INSTALL.md).
+### Option B: Ready-to-use Conda / Mamba (no C++ compiler needed)
+
+Install binary OpenMM, PDBFixer, ParmEd, PROPKA, NumPy, SciPy, and
+`cationize-protein` directly from `conda-forge` + GitHub:
+
+```sh
+# Core package (OpenMM + screened Coulomb + PROPKA + PDBFixer + ParmEd)
+mamba env create -f https://raw.githubusercontent.com/CalzaAlessandro/cationize-protein/main/environment.yml
+conda activate cationize-protein
+cationize-protein doctor
+
+# Complete bundle (+ APBS, AmberTools sander/pbsa/tleap, and RDKit)
+mamba env create -f https://raw.githubusercontent.com/CalzaAlessandro/cationize-protein/main/environment-full.yml
+conda activate cationize-protein-full
+cationize-protein doctor
+```
+
+On shared HPC clusters where system modules export `PYTHONPATH`, run
+`unset PYTHONPATH` before invoking `cationize-protein` so cluster packages do
+not shadow your environment ([installation guide](docs/INSTALL.md)).
 
 <a id="usage-and-examples"></a>
 <a id="get-a-structure-or-sequence"></a>
@@ -89,7 +126,6 @@ Conda and the bootstrap script are described in [docs/INSTALL.md](docs/INSTALL.m
 <a id="disulfide-verification-from-uniprot"></a>
 <a id="optional-structure-modeling-for-missing-loopsresidues"></a>
 <a id="run-cationization"></a>
-
 <a id="examples"></a>
 <a id="hsa-example"></a>
 <a id="lysozyme-walkthrough"></a>
@@ -97,97 +133,153 @@ Conda and the bootstrap script are described in [docs/INSTALL.md](docs/INSTALL.m
 ## Your own protein
 
 ```sh
-# 1. Download a deposited structure (optional)
+# 1. Download a deposited PDB (and auto-linked UniProt record when unique)
 cationize-protein fetch --pdb 1AKI --output downloaded
 
-# 2. Keep one clean protein model
-grep -E '^(ATOM  |TER|END|SSBOND)' downloaded/1AKI.pdb > protein_only.pdb
+# 2. Extract clean protein coordinates (first MODEL only, conformer A/blank altLoc)
+python3 -c '
+from pathlib import Path
+lines, in_m1 = [], True
+for line in Path("downloaded/1AKI.pdb").read_text().splitlines():
+    if line.startswith("MODEL "): in_m1 = line.split()[1] == "1"
+    elif line.startswith("ENDMDL"):
+        if in_m1: break
+    elif in_m1 and (line.startswith(("SSBOND", "TER", "END"))
+                    or (line.startswith("ATOM  ") and line[16] in (" ", "A"))):
+        lines.append(line[:16] + (" " if line.startswith("ATOM  ") else line[16:17]) + line[17:])
+Path("protein_only.pdb").write_text("\n".join(lines) + "\n")
+'
 
-# 3. Add missing heavy atoms and assign histidines
-cationize-protein prepare protein_only.pdb --output prepared
+# 3. Repair missing heavy atoms (PDBFixer) and assign histidines (PROPKA)
+cationize-protein prepare protein_only.pdb --uniprot-record downloaded/uniprot.json --output prepared
 
-# 4. Cationize
+# 4. Run progressive cationization (uses GPU if available, otherwise multi-thread CPU)
 cationize-protein run --pdb prepared/protein.pdb --output series
 ```
 
-`prepare` stops, and tells you why, when the input needs a decision from you:
+`prepare` checks geometry cleanly and stops if structural decisions are needed:
 
-| Your PDB has | What to do |
+| Input issue | Resolution |
 |---|---|
-| Water, ions, ligands, glycans | Remove them (step 2). Add [ligands](docs/COMPLEXES.md) after cationization |
-| Alternate locations (`altLoc`) | Keep one conformer |
-| Several models (NMR) | Keep one model |
-| Missing residues or loops | Build them first with [`model`](docs/MODELING.md) (MODELLER or ESMFold2) |
-| Atoms close enough to look bonded | Fix the contacts; the error names the atom pairs |
+| Solvent, ions, glycans, ligands | Strip them in step 2; re-attach [ligands](docs/COMPLEXES.md) after cationization |
+| Alternate locations (`altLoc`) | Keep conformer `"A"` or `" "` (handled in step 2) |
+| NMR ensembles (`MODEL`) | Keep `MODEL 1` (handled in step 2) |
+| Missing loops or residues | Rebuild first with [`model`](docs/MODELING.md) (`MODELLER` or `ESMFold2`) |
+| Distorted heavy-atom bond/contact | Inspect the named `(chain:resid atom1-atom2)` pairs reported by `check`/`prepare` |
 
-To verify disulfides against UniProt, add
-`--uniprot-record downloaded/uniprot.json` to `prepare`.
-[Preparation details](docs/PDB_PREPARATION.md) ·
-[Lysozyme walkthrough](docs/REFERENCE.md#lysozyme-walkthrough) ·
-[Precomputed HSA series](examples/HSA/README.md)
+<a id="crystal-structures-and-docking"></a>
+
+## Crystal structures and docking pipelines
+
+`cationize-protein` is safe to feed directly into docking and structure-based
+design pipelines:
+
+- **Preserve crystal binding pockets (`--restraint-atoms heavy`):** While the
+  default `--restraint-atoms backbone` anchors native `N/CA/C/O` and disulfides
+  for MD preparation, `--restraint-atoms heavy` restrains **every unmodified
+  native crystal heavy atom**, keeping binding-pocket side chains anchored near
+  crystal coordinates (`0.04 Å` heavy-atom RMSD vs `0.32 Å` with `backbone` on
+  HSA `1N5U`) while letting hydrogens and grafted aminoethyl-amide chains relax.
+- **Original PDB chains, numbering, and insertion codes preserved:** Multimers,
+  antibodies, and numbered crystal structures (e.g., `1IGT` with 4 chains and 16
+  insertion codes) retain their original chain IDs, residue numbers, and
+  insertion codes across `protein.pdb` and `exports/protein.pdb`. Sequential
+  renumbering (with blank insertion codes) triggers only if residue tuples
+  collide or exceed PDB 4-digit limits.
+- **Disordered crystal recovery without moving coordinates:**
+  - If close heavy contacts in a raw crystal PDB cause PROPKA graph inference to
+    fail during `prepare` (e.g., hemoglobin `1A3N`), `prepare` automatically runs
+    PROPKA on a temporary lightly-relaxed copy solely for histidine pKa
+    estimation while leaving `prepared/protein.pdb` heavy coordinates **untouched
+    (`0.0 Å` drift)**.
+  - On large crystal assemblies (e.g., `1DP0`, 63,390 atoms) where OpenMM H
+    placement yields occasional stretched X–H bonds, `run` applies a fast
+    deterministic H-only local relaxation (`mass = 0` on heavy atoms → `0.0 Å`
+    heavy-atom drift).
+- **Reliable OpenMM GBn2 convergence:** `cationize-protein` scales its public
+  vector-norm force tolerance (`kcal/(mol Å)`) by `1/√3` to match OpenMM's
+  component-RMS criterion and bridges across `GBn2` sulfur step
+  discontinuities (`S_S < 0` on Cys/Met) with short pure steepest-descent steps
+  before restarting L-BFGS.
+
+```sh
+cationize-protein run --pdb prepared/protein.pdb --output docking_receptors \
+  --restraint-atoms heavy
+```
 
 <a id="options"></a>
 
 ## Settings and configuration file
 
-| Setting | Default | Flag |
+| Group | Key flags | Default |
 |---|---|---|
-| Saved levels | 25, 50, 75, 100 (and always 0) | `--percentages 10 60 100` |
-| pH and protonation | 7.4, `propka` | `--ph`, `--protonation fixed` |
-| Electrostatics | `coulomb` (screened, built in) | `--solver apbs` or `pbsa` |
-| Protein force field | `ff14SB` | `--force-field ff19SB` or `ff99SBildn` |
-| Minimizer | OpenMM, CPU, 1 thread | `--platform auto`, `--threads 8`, `--engine amber` |
-| Exports | `amber` | `--formats amber openmm gromacs` |
+| Inputs & outputs | `--pdb` / `--topology` + `--coordinates`, `--output`, `--percentages`, `--formats` | `--percentages 25 50 75 100`, `--formats amber` |
+| Core settings | `--force-field`, `--protonation`, `--ph`, `--solver`, `--engine`, `--restraint-atoms` | `ff14SB`, `propka`, `7.4`, `coulomb`, `openmm`, `backbone` |
+| Execution & speed | `--platform`, `--threads`, `--relaxed-ranking` / `--no-relaxed-ranking`, `--site-order`, `--export-every-step` | `--platform auto`, `--threads auto` (up to 8 CPU threads) |
+| Advanced physics | `--probe-radius`, `--sampling-spacing`, `--sphere-radius`, `--restraint`, `--tolerance`, `--apbs`, `--pbsa` | `1.369 Å`, `1.0 Å`, `5.0 Å`, `10 kcal/(mol Å²)`, `0.1 kcal/(mol Å)` |
 
-You can keep all settings in one readable file:
+Keep repeatable workflows in one portable TOML file (every run automatically
+saves `series/run.toml` with portable relative paths):
 
 ```sh
-cationize-protein run --init-config run.toml   # write an annotated template
-cationize-protein run --config run.toml        # run it
-cationize-protein run --config run.toml --ph 6.5 --output series_ph65
+cationize-protein run --init-config run.toml
+cationize-protein run --config run.toml
+cationize-protein run --config run.toml --restraint-atoms heavy --no-relaxed-ranking --output docking_series
 ```
 
-Command-line flags override the file. Every run also writes its resolved
-settings to `series/run.toml`. Repeating the same command resumes an
-interrupted run after checking the saved files. All flags are listed in the
-[command reference](docs/REFERENCE.md#options).
+Explicit CLI flags—including `--no-relaxed-ranking`, `--no-export-every-step`,
+`--no-keep-maps`, and `--no-pbsa-nonlinear`—override `true` values in
+`run.toml`. All commands and flags are documented in
+[docs/REFERENCE.md](docs/REFERENCE.md).
+
+<a id="built-in-vs-external-solvers"></a>
+<a id="optional-external-software"></a>
+
+## Built-in vs external solvers
+
+By default, `cationize-protein` pairs OpenMM GBn2 minimization (`--engine openmm`)
+with the analytical screened-Coulomb potential (`--solver coulomb`). This
+zero-dependency path requires no external installs and eliminates per-site
+3D finite-difference grids, enabling incremental potential updates that rank
+large proteins orders of magnitude faster.
+
+Optional external solvers (`--solver apbs`, `--solver pbsa`, and Amber
+`--engine amber` / `sander` / `pmemd`) solve the nonlinear/linear
+Poisson-Boltzmann equation with explicit low/high solute/solvent dielectric
+boundaries. Across exposed surface carboxylates, `coulomb`, `apbs`, and `pbsa`
+show strong ranking agreement; use `apbs` or `pbsa` when buried or
+cleft-embedded sites with strong dielectric focusing matter, noting the added
+install footprint and runtime ([docs/OPTIONAL_SOFTWARE.md](docs/OPTIONAL_SOFTWARE.md)).
 
 ## Speed and size
 
-By default the minimizer uses one CPU thread. For proteins beyond a few hundred
-residues, select a GPU or more threads:
+Default planned mode picks up to 8 CPU threads automatically (`CPU`) or GPU
+(`CUDA`/`OpenCL` when available via `--platform auto`), evaluates only modified
+residue nonbonded terms in `O(1)` during planning, incrementally updates
+screened-Coulomb potentials across unaffected sites, runs `export_system`
+single-point validation on multi-threaded CPU (with `Reference` float64 fallback),
+collapses duplicate Amber `parm7` dihedral types, deduplicates PROPKA mappings,
+writes compact JSON, and hardlinks stage checkpoints.
 
-```sh
-cationize-protein run --pdb prepared/protein.pdb --output series --platform auto
-cationize-protein run --pdb prepared/protein.pdb --output series --threads 8
-```
+Measured on **Apple M3 Pro** (`--platform auto`, OpenCL GPU + multi-threaded CPU,
+`coulomb`, `ff14SB`, `propka`, December 2026):
 
-Wall time for the baseline plus one substitution, December 2026:
+| System | Residues | Atoms | Wall time (base + 1 step) | Full / multi-step wall time | On-disk size (`du -sk`) | Notes |
+|---|---|---|---|---|---|---|
+| Crambin (`1CRN`) | 46 | 642 | 3.0 s | 6.7 s (all 4 steps) | 8.0 MiB (1 step) / 15.6 MiB (full) | 3.0× less disk |
+| Ubiquitin (`1UBQ`) | 76 | 1,231 | 4.8 s | 18.0 s (all 12 steps) | 14.2 MiB (1 step) / 55.8 MiB (full) | 3.0× less disk |
+| RNase A (`1KF5`) | 124 | 1,856 | 7.5 s | 38.4 s (all 11 steps, 3 formats) / 23.5 s (`heavy`) | 84.4 MiB (3 formats) / 64.8 MiB (`heavy`) | 4 disulfides; `heavy` RMSD `0.07 Å` vs `0.37 Å` (`backbone`) |
+| Lysozyme (`1AKI`) | 129 | 1,960 | 6.9 s | 23.6 s (all 10 steps) | 22.1 MiB (1 step) / 78.4 MiB (full) | 3.0× less disk |
+| Hemoglobin (`1A3N`) | 572 | 8,988 | 33.9 s | — | 94.9 MiB | Direct `prepare`: 9.9 s, `0.0 Å` heavy drift |
+| HSA (`1N5U`) | 585 | 9,228 | 33.3 s (29.1 s `heavy`) | 98.0 s (10 steps planned) | 102.1 MiB (1 step) / 261.6 MiB (10 steps) | 3.3× less disk; `heavy` RMSD `0.04 Å` |
+| IgG2a (`1IGT`) | 1,316 | 20,149 | 109.6 s | — | 222.6 MiB | 16/16 insertion codes kept; 297 `parm7` dihedral types (from 53,549) |
+| α-Hemolysin (`7AHL`) | 2,051 | 32,305 | 224.2 s | — | 355.8 MiB | 3.3× less disk; 273 `parm7` dihedral types (from 85,036) |
+| β-Galactosidase (`1DP0`) | 4,044 | 63,390 | 874.2 s | — | 737.5 MiB | 3.5× less disk (from 2.6 GiB); `prepare` 108.3 s; 288 dihedral types |
 
-| System | Residues | Atoms | Apple M3 Pro (OpenCL) | NVIDIA L40S (CUDA) | Disk per saved level |
-|---|---|---|---|---|---|
-| Crambin (1CRN) | 46 | 642 | 4 s | 11 s | 6 MB |
-| Lysozyme (1AKI) | 129 | 1,960 | 9 s | 15 s | 17 MB |
-| HSA (1N5U) | 585 | 9,228 | 46 s | 57 s | 80 MB |
-| IgG (1IGT) | 1,316 | 20,149 | 2.6 min | 2.8 min | 180 MB |
-| α-Hemolysin heptamer (7AHL) | 2,051 | 32,305 | 5.6 min | 5.8 min | 290 MB |
-
-One force evaluation for HSA took 0.95 ms on the L40S and 19.5 ms on the M3 Pro.
-The end-to-end times are close because parameter assignment, exports and PROPKA
-run on the CPU, and the cluster wrote to a network home folder. The complete HSA
-series (99 substitutions, five saved levels) took 20 minutes and 5.2 GB on the
-M3 Pro.
-
-On the CPU, one GBn2 force evaluation for HSA took 17.8 s with one thread and
-1.1 s with 16 threads on an AMD EPYC 9754, so use `--threads` when there is no GPU.
-
-Intermediate substitutions are minimized and checked, but parameter files are
-written only at the percentages you ask for. Add `--export-every-step` to keep
-them all.
-
-Results on one CPU thread repeat exactly on the same machine. GPU and
-multi-thread runs, and different operating systems, give slightly different
-coordinates.
+For exact bit-for-bit reproducibility on one machine during `--relaxed-ranking`,
+pass `--platform CPU --threads 1`; otherwise default planned ranking on the
+input structure already repeats identically across platforms and GPUs, or replay
+`SITE_ORDER.csv` with `--site-order`.
 
 <a id="data-and-files"></a>
 <a id="find-your-files"></a>
@@ -197,34 +289,32 @@ coordinates.
 
 | What you need | Where to find it (example: 25%) |
 |---|---|
-| Structure for inspection or docking | `25/protein.pdb` |
+| Structure for inspection or docking | `25/protein.pdb` (or `25/exports/protein.pdb`, identical crystal numbering) |
 | Amber | `25/exports/system.parm7`, `system.rst7` |
 | OpenMM | `25/exports/system.xml`, `state.json` |
 | GROMACS (`--formats gromacs`) | `25/exports/system.top`, `system.gro`, `protein.itp`, `forcefield.itp` |
-| Order of the substituted carboxyl groups | `SITE_ORDER.csv` (replay with `--site-order`) |
-| One modified residue (Amber OFF) | `residue_templates/ASC.lib`, `GLC.lib`, … |
-| Whole-protein library and parameters | `25/exports/protein.lib`, `parameters.frcmod`, `PARAMETERS.json` |
+| Resolved portable run settings | `run.toml` (resumable with `--config run.toml`) |
+| Order of substituted carboxylates | `SITE_ORDER.csv` (replay with `--site-order`) |
+| Modified residue OFF templates | `residue_templates/ASC.lib`, `GLC.lib`, … |
+| Complete protein parameters | `25/exports/protein.lib`, `parameters.frcmod`, `PARAMETERS.json` |
 
 [Full layout and reuse](docs/OUTPUTS.md) ·
 [Protein–ligand assembly](docs/COMPLEXES.md)
 
 ## Limits to know before using results
 
-- **Site ranking is a model.** The default solver is a screened Coulomb
-  approximation. It chooses sites; it does not predict reaction rates.
-- **The order is planned on the input structure.** By default the carboxylate order
-  is computed before any minimization, from the structure you supply (a crystal
-  structure is fine), so it does not depend on the platform, GPU or thread count.
-  It ignores relaxation between substitutions. `--relaxed-ranking` ranks each
-  step on the minimized structure instead; GPU and multithreaded runs can then
-  differ between launches, and `--site-order SITE_ORDER.csv` repeats a series
-  ([details](docs/METHODS.md#progressive-site-ranking-and-steric-relaxation)).
+- **Site ranking is a model.** The built-in screened-Coulomb potential chooses
+  candidate sites from electrostatics and solvent access; it does not predict
+  reaction kinetics.
+- **Planned order uses the supplied structure.** By default, the site order is
+  planned before minimization so GPU/multi-thread minimization noise never
+  alters selection order. Use `--relaxed-ranking` to re-rank after every
+  minimization, and `--site-order SITE_ORDER.csv` to replay a trajectory.
 - **Parameters are preliminary.** The 32 residue states carry fitted RESP charges
   with transferred bonded terms ([methods](docs/METHODS.md),
   [validation](docs/VALIDATION.md)).
 
 <a id="residue-parameters"></a>
-<a id="optional-external-software"></a>
 <a id="software-and-references"></a>
 
 ## Documentation
@@ -232,7 +322,7 @@ coordinates.
 | Topic | Guide |
 |---|---|
 | First example | [Quickstart](docs/QUICKSTART.md) |
-| Installation | [Install](docs/INSTALL.md) |
+| Installation (GitHub, Conda/Mamba, venv) | [Install](docs/INSTALL.md) |
 | All commands and flags | [Command reference](docs/REFERENCE.md) |
 | Protein preparation, retrieval, modeling | [Preparation](docs/PDB_PREPARATION.md) · [Fetch](docs/FETCH.md) · [Modeling](docs/MODELING.md) |
 | Residue library and force fields | [Parameters](docs/PARAMETERS.md) · [Force fields](docs/FORCE_FIELDS.md) |
@@ -283,7 +373,7 @@ Azienda Ospedaliero–Universitaria di Bologna.
 
 ## License
 
-This software, its bundled residue parameter libraries, example structures and
+This software, its bundled residue parameter libraries, example structures, and
 documentation are released under the
 [Apache License, Version 2.0 (Apache-2.0)](LICENSE). Third-party software and
 reference force fields retain their original terms and attribution.

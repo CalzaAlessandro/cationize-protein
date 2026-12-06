@@ -5,6 +5,8 @@ profiles; alternate profiles transfer native protein parameters by analogy.
 ff19SB backbone type identity is inherited from the parent residue so CMAP is
 not silently lost when the product has a new three-letter residue name.
 """
+from functools import lru_cache
+import os
 from pathlib import Path
 import xml.etree.ElementTree as E
 
@@ -36,11 +38,19 @@ def force_field_status(name):
                 validation_scope='ff14SB HSA/capped-model checks; alternate fields require profile-specific transfer/export validation')
 
 
+@lru_cache(maxsize=16)
+def _parsed_native_xml(path_str, mtime_ns, size):
+    """Cache read-only native force-field XML trees keyed by file stamp."""
+    return E.parse(path_str).getroot()
+
+
 def custom_xml(folder, force_field, names=None, *, data_dir=None):
     from .catalog import by_name
     from .off import read_units
     from .topology import _REUSED_MAPS
-    native = E.parse(Path(data_dir or data_directory())/profile(force_field)['xml']).getroot()
+    xml_path = Path(data_dir or data_directory()) / profile(force_field)['xml']
+    stamp = os.stat(xml_path)
+    native = _parsed_native_xml(os.fspath(xml_path), stamp.st_mtime_ns, stamp.st_size)
     types = {t.get('name'): t for t in native.find('AtomTypes')}
     templates = {r.get('name'): {a.get('name'): a.get('type') for a in r.findall('Atom')}
                  for r in native.find('Residues')}
@@ -122,13 +132,39 @@ def custom_xml(folder, force_field, names=None, *, data_dir=None):
     return E.tostring(root, encoding='unicode')
 
 
-def load_forcefield(folder, force_field='ff14SB', implicit=False, names=None):
+@lru_cache(maxsize=32)
+def _cached_forcefield(folder_str, force_field, implicit, names_key, stamp):
+    """Build and cache OpenMM ForceField objects across repeated steps."""
     import io
     from openmm.app import ForceField
+
+    del stamp  # Cache invalidation key only.
+    names = None if names_key is None else list(names_key)
     if force_field == 'ff14SB':
-        from .openmm_backend import forcefield
-        return forcefield(folder, implicit, names)
+        from .openmm_backend import template_xml
+
+        files = ['amber14/protein.ff14SB.xml']
+        if implicit:
+            files.append('implicit/gbn2.xml')
+        return ForceField(*files, io.StringIO(template_xml(folder_str, names)))
     files = [profile(force_field)['xml']]
     if implicit:
         files.append('implicit/gbn2.xml')
-    return ForceField(*files, io.StringIO(custom_xml(folder, force_field, names)))
+    return ForceField(*files, io.StringIO(custom_xml(folder_str, force_field, names)))
+
+
+def load_forcefield(folder, force_field='ff14SB', implicit=False, names=None):
+    """Return a cached OpenMM ForceField invalidated if any loaded library file changes."""
+    profile(force_field)
+    folder_path = Path(folder).resolve()
+    names_key = None if names is None else tuple(sorted(set(names)))
+    if names_key is None:
+        lib_paths = sorted(folder_path.glob('*.lib'))
+    else:
+        lib_paths = [folder_path / f'{name}.lib' for name in names_key]
+    stamp = tuple(
+        (p.name, st.st_mtime_ns, st.st_size) if p.is_file() else (p.name, None, None)
+        for p in lib_paths
+        for st in ((p.stat(),) if p.is_file() else (None,))
+    )
+    return _cached_forcefield(os.fspath(folder_path), force_field, bool(implicit), names_key, stamp)

@@ -14,9 +14,9 @@ import string
 import numpy as np
 
 
-def _retype(structure,source_types=None):
+def _retype(structure, source_types=None, *, inplace=False):
     """Keep distinct force-field types; LJ equality alone is insufficient."""
-    s=copy.deepcopy(structure)
+    s = structure if inplace else copy.deepcopy(structure)
     source_types=source_types or [f'atom:{i}' for i in range(len(s.atoms))]
     if len(source_types)!=len(s.atoms):raise ValueError('Incomplete source type identity')
     codes={};alphabet=string.ascii_letters+string.digits
@@ -116,12 +116,12 @@ def _off(structure):
     return '\n'.join(lines)+'\n'
 
 
-def write_bundle(structure,system,directory,force_field,source_types=None):
+def write_bundle(structure, system, directory, force_field, source_types=None, *, inplace=False):
     """Write complete ordinary frcmod plus all physical parameters and rebuild."""
     import parmed
     from openmm import unit
     directory=Path(directory)
-    s,source_types=_retype(structure,source_types)
+    s,source_types=_retype(structure,source_types,inplace=inplace)
     from .exports import _one_four_scaling
     coulomb_scale,lj_scale=_one_four_scaling(system)
     # ParmEd's OpenMM reader stores 1-4 interactions as explicit adjustments.
@@ -164,7 +164,7 @@ def write_bundle(structure,system,directory,force_field,source_types=None):
     for cm in s.cmap_types:
         record['cmap_maps'].append(dict(index=cm.idx,resolution=cm.resolution,grid_kcal_mol=list(cm.grid),
             convention='ParmEd/Amber grid; angles -180 to 180 degrees; first index times resolution plus second index'))
-    (directory/'PARAMETERS.json').write_text(json.dumps(record,indent=2,allow_nan=False)+'\n')
+    (directory/'PARAMETERS.json').write_text(json.dumps(record,separators=(',',':'),allow_nan=False)+'\n')
     with (directory/'ATOM_TYPES.csv').open('w',newline='') as handle:
         writer=csv.DictWriter(handle,fieldnames=list(atoms[0]));writer.writeheader();writer.writerows(atoms)
     # Rebuild uses complete numeric data; no installed Amber parameter library.

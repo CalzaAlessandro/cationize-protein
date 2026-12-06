@@ -6,12 +6,23 @@ distributed as source, so a system without a C++ compiler needs one installed.
 The README uses a plain `venv` with `pip install .`; the bootstrap script and
 Conda below are alternatives.
 
-## Python with a local venv
+## Python install from GitHub or local checkout (`pip` / `uv`)
 
-`python3 install.py --with-apbs` also downloads the pinned official APBS release
-into `.tools/` (x86_64 Linux and macOS builds only).
+Install directly from GitHub into Python 3.11–3.14 (3.12 recommended):
 
-From the repository folder:
+```sh
+python3.12 -m venv .venv          # or: uv venv --seed -p 3.12
+source .venv/bin/activate
+pip install git+https://github.com/CalzaAlessandro/cationize-protein.git
+
+# Linux with NVIDIA CUDA 12 (plain PyPI openmm ships CPU and Reference only):
+pip install "cationize-protein[cuda] @ git+https://github.com/CalzaAlessandro/cationize-protein.git"
+cationize-protein doctor
+```
+
+Or using `install.py` from a cloned checkout (`python3 install.py --with-apbs`
+also downloads the pinned official APBS release into `.tools/` on x86_64
+Linux/macOS):
 
 ```sh
 python3 install.py
@@ -21,36 +32,35 @@ cationize-protein doctor
 
 The installer creates `.venv` and installs this package, its residue library,
 NumPy, SciPy, ParmEd, OpenMM, PROPKA and PDBFixer. It does not change the system
-Python or shell startup files. Activate the environment in each new terminal;
-after activation, use `cationize-protein` directly. Run `deactivate` to leave it.
+Python or shell startup files. On shared HPC clusters where modules set
+`PYTHONPATH`, run `unset PYTHONPATH` before using the environment.
 
-An unrelated existing `.venv` is preserved. Choose another directory with
-`python3 install.py --venv .venv-cationize`, then activate that environment.
-To select a Python interpreter, use `--python /path/to/python3.12`.
-A venv cannot be moved reliably; recreate it after moving the repository.
+## Conda / Mamba (zero compiler, ready to use)
 
-## Conda
-
-With Conda already installed, run from the repository folder:
+Both Conda environment files install prebuilt binary dependencies from
+`conda-forge` (eliminating any C++ compiler requirement for ParmEd/OpenMM) plus
+`cationize-protein` from GitHub:
 
 ```sh
-conda env create -f environment.yml
+# Core runtime (OpenMM, PDBFixer, PROPKA, ParmEd, screened Coulomb, 32 templates)
+mamba env create -f https://raw.githubusercontent.com/CalzaAlessandro/cationize-protein/main/environment.yml
 conda activate cationize-protein
+cationize-protein doctor
+
+# Complete bundle (+ APBS, AmberTools sander/pbsa/tleap, and RDKit)
+mamba env create -f https://raw.githubusercontent.com/CalzaAlessandro/cationize-protein/main/environment-full.yml
+conda activate cationize-protein-full
 cationize-protein doctor
 ```
 
-The environment file creates Python 3.12 and installs the same package and
-Python dependencies. It does not create a nested `.venv`. A new Conda
-environment has not yet been exercised in the current validation; the tested
-installation uses the private venv.
-
-Activate it in each new terminal with `conda activate cationize-protein`.
-Use `conda deactivate` to leave it.
+When developing inside a local clone, install editable on top of the active
+Conda environment with `pip install --no-deps -e .`.
 
 Both installation methods include the default calculation: OpenMM
-minimization, screened-Coulomb site ranking and ff14SB parameters.
-Screened Coulomb is an approximation. Choose APBS or PBSA explicitly when
-you need Poisson-Boltzmann electrostatics.
+minimization (`--platform auto`, `--threads auto`), screened-Coulomb site
+ranking and `ff14SB` parameters. Screened Coulomb is an approximation; choose
+`--solver apbs` or `--solver pbsa` explicitly when you need Poisson-Boltzmann
+electrostatics.
 
 ## External programs
 
@@ -85,22 +95,19 @@ A requested solver or engine must be available before that calculation starts.
 The program never substitutes a different electrostatic model automatically.
 `--solver coulomb` selects the included screened-Coulomb approximation.
 
-## Choose settings when running
+## Default execution settings
 
-A new interactive `run` offers choices for minimizer, solver and force field.
-Fresh-install defaults are OpenMM, screened Coulomb and ff14SB. Set options
-directly with:
+`cationize-protein run` launches directly without interactive terminal prompts
+using OpenMM (`--platform auto`, `--threads auto`), screened Coulomb (`--solver coulomb`),
+`--force-field ff14SB`, `--protonation propka`, and `--restraint-atoms backbone`:
 
 ```sh
-cationize-protein run --pdb prepared/protein.pdb --output series \
-  --engine openmm --solver coulomb --force-field ff14SB
+cationize-protein run --pdb prepared/protein.pdb --output series
 ```
 
 Use `--solver apbs` or `--solver pbsa` after installing the chosen external
-solver. Noninteractive runs use supplied options, then saved preferences,
-then the fresh-install defaults. Existing preferences are retained, and a
-resumed run uses its recorded scientific choices. Probe radius defaults to
-1.369 Å.
+solver (or install `environment-full.yml`). A resumed run uses its recorded
+scientific choices in `RUN.json`. Probe radius defaults to 1.369 Å.
 
 ## Check an installation without changing it
 

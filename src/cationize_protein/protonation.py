@@ -31,7 +31,7 @@ _HISTIDINES=frozenset(('HID','HIE','HIP'))
 
 
 def _json(path,record):
-    Path(path).write_text(json.dumps(record,indent=2,allow_nan=False)+'\n')
+    Path(path).write_text(json.dumps(record,separators=(',',':'),allow_nan=False)+'\n')
 
 
 def _topology(structure):
@@ -52,7 +52,8 @@ def prepare_input(structure):
     native histidine/cysteine groups on C-terminal products visible to PROPKA.
     """
     info=_topology(structure)
-    if len(info.residues)>9999 or len(info.atoms)>99999:
+    heavy_count = sum(1 for a in info.atoms if a.atomic_number != 1)
+    if len(info.residues)>9999 or heavy_count>99999:
         raise ProtonationError('PROPKA PDB index limits exceeded; split input only with a reviewed electrostatic policy')
     if len(info.chains)>62:
         raise ProtonationError('PROPKA supports at most 62 distinct mapped PDB chain identifiers here')
@@ -271,14 +272,21 @@ def calculate(structure, output_dir, *, pH=7.4, fixed=False):
             if not math.isfinite(row['pKa']):raise ProtonationError('PROPKA produced a nonfinite pKa')
             row['protonated_fraction_HH']=1/(1+10**max(-100,min(100,pH-row['pKa'])))
             rows.append(row)
-        result=dict(pH=pH,propka_version=importlib.metadata.version('propka'),
-                    structure_sha256=mapping['structure_sha256'],mapping=mapping,predictions=rows,
-                    exact_heavy_graph_match=True,heavy_bonds=len(expected),recognized_added_amines=len(recognized),
-                    fixed_added_amines=fixed,
-                    model='Permanent +1 ion-centre sensitivity control; amine H-bond/titration terms omitted' if fixed else 'Standard generic primary-amine N31 model',
-                    limitations='Single-structure empirical diagnostics; RESP charges are not PROPKA inputs; modified-group model has not been experimentally calibrated.')
-        _json(out/'PROPKA_COMPLETE.json',result)
-        return result
+        summary = dict(
+            residue_count=len(mapping['residues']),
+            heavy_atom_count=len(mapping['atom_mapping']),
+            heavy_bonds=len(expected),
+            introduced_amines=mapping['introduced_amines'],
+        )
+        disk_result=dict(pH=pH,propka_version=importlib.metadata.version('propka'),
+                         structure_sha256=mapping['structure_sha256'],mapping_file='mapping.json',
+                         mapping_summary=summary,predictions=rows,
+                         exact_heavy_graph_match=True,heavy_bonds=len(expected),recognized_added_amines=len(recognized),
+                         fixed_added_amines=fixed,
+                         model='Permanent +1 ion-centre sensitivity control; amine H-bond/titration terms omitted' if fixed else 'Standard generic primary-amine N31 model',
+                         limitations='Single-structure empirical diagnostics; RESP charges are not PROPKA inputs; modified-group model has not been experimentally calibrated.')
+        _json(out/'PROPKA_COMPLETE.json',disk_result)
+        return dict(disk_result, mapping=mapping)
     except Exception as exc:
         _json(out/'PROPKA_FAILED.json',dict(error_type=type(exc).__name__,message=str(exc)))
         raise
@@ -371,13 +379,32 @@ def audit(structure, output_dir, previous_proposals=None, pH=7.4, *, supported_n
     """
     out=Path(output_dir);out.mkdir(parents=True,exist_ok=False)
     standard=calculate(structure,out/'standard',pH=pH,fixed=False)
-    fixed=calculate(structure,out/'fixed_amine_control',pH=pH,fixed=True)
+    control_fields=('propka_version','exact_heavy_graph_match','recognized_added_amines','model','limitations')
+    if standard['recognized_added_amines'] == 0:
+        fixed = standard
+        fixed_control = {f: standard[f] for f in control_fields}
+        fixed_control.update(reused_from='standard',
+                             model='Identical to standard model when zero introduced amines are present')
+    else:
+        fixed=calculate(structure,out/'fixed_amine_control',pH=pH,fixed=True)
+        fixed_control = {f: fixed[f] for f in control_fields}
     result=assess_predictions(standard['predictions'],fixed['predictions'],previous_proposals,
                               pH=pH,supported_native_states=supported_native_states)
-    result.update(structure_sha256=standard['structure_sha256'],mapping=standard['mapping'],
-                  introduced_amine_charge_e=1,native_terminal_states_held=True,
-                  controls={k:{f:r[f] for f in ('propka_version','exact_heavy_graph_match','recognized_added_amines','model','limitations')}
-                            for k,r in [('standard',standard),('fixed_amine_control',fixed)]})
-    result['has_unsupported_proposals']=any(d['status'] in {'held_modified_template','held_unsupported_state','held_unmapped_group'} for d in result['decisions'])
-    _json(out/'proposals.json',result)
-    return result
+    mapping = standard['mapping']
+    summary = dict(
+        mapping_file='standard/mapping.json',
+        residue_count=len(mapping['residues']),
+        heavy_atom_count=len(mapping['atom_mapping']),
+        introduced_amines=mapping['introduced_amines'],
+    )
+    disk_result = dict(
+        result,
+        structure_sha256=standard['structure_sha256'],
+        mapping_summary=summary,
+        introduced_amine_charge_e=1,
+        native_terminal_states_held=True,
+        controls={'standard': {f: standard[f] for f in control_fields}, 'fixed_amine_control': fixed_control},
+    )
+    disk_result['has_unsupported_proposals']=any(d['status'] in {'held_modified_template','held_unsupported_state','held_unmapped_group'} for d in disk_result['decisions'])
+    _json(out/'proposals.json',disk_result)
+    return dict(disk_result, mapping=mapping)

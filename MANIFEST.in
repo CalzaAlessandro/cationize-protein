@@ -1,0 +1,3 @@
+include LICENSE README.md CITATION.cff environment.yml environment-full.yml
+recursive-include parameters *
+global-exclude __pycache__ *.py[cod] .DS_Store

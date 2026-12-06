@@ -210,7 +210,15 @@ def export_mutation_pdb(structure) -> tuple[str, dict]:
     """
     pmd = _parmed()
     xyz = _xyz(structure.atoms)
-    if len(structure.atoms) > 99999 or len(structure.residues) > 9999:
+    if len(structure.atoms) > 99999:
+        raise ValueError('Structure exceeds PDB index limits; use a direct topology or mmCIF backend')
+    keys = [(residue.chain, residue.number, residue.insertion_code) for residue in structure.residues]
+    preserve_numbers = (
+        all(isinstance(residue.number, (int, np.integer)) and -999 <= int(residue.number) <= 9999
+            for residue in structure.residues)
+        and len(set(keys)) == len(keys)
+    )
+    if not preserve_numbers and len(structure.residues) > 9999:
         raise ValueError('Structure exceeds PDB index limits; use a direct topology or mmCIF backend')
     serials = {atom: i for i, atom in enumerate(structure.atoms)}
     residues = {residue: i for i, residue in enumerate(structure.residues)}
@@ -229,6 +237,8 @@ def export_mutation_pdb(structure) -> tuple[str, dict]:
         if (len(residue.name) > 3 or len(residue.chain) > 1 or
                 len(residue.insertion_code) > 1):
             raise ValueError('Residue name, chain or insertion code exceeds PDB field width')
+        res_num = int(residue.number) if preserve_numbers else ri + 1
+        inscode = residue.insertion_code if preserve_numbers else ''
         residues_info.append(dict(index=ri, name=residue.name, source_number=residue.number,
                                   chain=residue.chain, insertion_code=residue.insertion_code,
                                   segid=residue.segid, declared_ter=bool(residue.ter)))
@@ -242,7 +252,7 @@ def export_mutation_pdb(structure) -> tuple[str, dict]:
                 raise ValueError('Coordinates exceed PDB fixed-column limits')
             element = pmd.periodic_table.Element[atom.atomic_number].upper()
             lines.append(f'ATOM  {index+1:5d} {atom.name:>4s} {residue.name:>3s} '
-                         f'{residue.chain:1s}{ri+1:4d}{residue.insertion_code:1s}   '
+                         f'{residue.chain:1s}{res_num:4d}{inscode:1s}   '
                          f'{x:8.3f}{y:8.3f}{z:8.3f}{1.:6.2f}{0.:6.2f}          {element:>2s}  \n')
             atoms_info.append(dict(index=index, residue=ri, name=atom.name,
                                    atomic_number=atom.atomic_number, amber_type=str(atom.type),
@@ -255,6 +265,7 @@ def export_mutation_pdb(structure) -> tuple[str, dict]:
         lines.append(f'CONECT{i+1:5d}{j+1:5d}\n')
     lines.append('END\n')
     return ''.join(lines), dict(schema_version=1, requires_parameterization=True,
+                                renumbered=not preserve_numbers,
                                 coordinates_A=xyz.tolist(), atoms=atoms_info,
                                 residues=residues_info, bonds=bonds,
                                 interresidue_bonds=crosslinks,

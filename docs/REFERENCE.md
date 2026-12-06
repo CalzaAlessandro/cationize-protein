@@ -22,22 +22,23 @@ fitted residue library with **ff14SB / ff19SB / ff99SBildn** profiles
 and 3.12 recommended ([full installation guide](../docs/INSTALL.md)).
 
 ```sh
-# Option A: Python with a local venv
-git clone https://github.com/CalzaAlessandro/cationize-protein.git
-cd cationize-protein
-python3 install.py
-source .venv/bin/activate
+# Option A: Python with a local venv or direct GitHub install
+pip install git+https://github.com/CalzaAlessandro/cationize-protein.git
 cationize-protein doctor
 ```
 
 <details>
-<summary><b>Option B: Install with Conda</b></summary>
+<summary><b>Option B: Ready-to-use Conda / Mamba (core or full with APBS/AmberTools)</b></summary>
 
 ```sh
-git clone https://github.com/CalzaAlessandro/cationize-protein.git
-cd cationize-protein
-conda env create -f environment.yml
+# Core runtime (zero compiler)
+mamba env create -f https://raw.githubusercontent.com/CalzaAlessandro/cationize-protein/main/environment.yml
 conda activate cationize-protein
+cationize-protein doctor
+
+# Complete environment (+ APBS, AmberTools, RDKit)
+mamba env create -f https://raw.githubusercontent.com/CalzaAlessandro/cationize-protein/main/environment-full.yml
+conda activate cationize-protein-full
 cationize-protein doctor
 ```
 
@@ -144,17 +145,17 @@ cationize-protein run --pdb prepared/protein.pdb --output series
 | Setting | Default | Alternatives |
 |---|---|---|
 | Saved levels | `0%`, `25%`, `50%`, `75%`, `100%` | `--percentages 10 25 60 100` |
-| Minimization engine | `openmm` (GBn2) | `--engine amber` (`sander` / `pmemd`) |
+| Minimization engine | `openmm` (GBn2, `--platform auto`, `--threads auto`) | `--engine amber` (`sander` / `pmemd`), `--platform CPU --threads 1` |
+| Restrained native atoms | `backbone` (`N/CA/C/O` + disulfides) | `--restraint-atoms heavy` (anchors native crystal heavy atoms for docking) |
 | Electrostatic solver | `coulomb` (screened Coulomb) | `--solver apbs`, `--solver pbsa` |
 | Protein force field | `ff14SB` | `--force-field ff19SB`, `ff99SBildn` |
 | Protonation | `propka` at pH `7.4` | `--protonation fixed`, `--ph <value>` |
 | Export formats | `amber` (plus PDB & OpenMM XML/JSON) | `--formats amber openmm gromacs` |
 
 ```sh
-# Non-interactive run with explicit settings and all three export formats
+# Run directly with defaults or override any option explicitly
 cationize-protein run --pdb prepared/protein.pdb --output series \
-  --engine openmm --solver coulomb --force-field ff14SB \
-  --formats amber openmm gromacs
+  --restraint-atoms heavy --formats amber openmm gromacs
 ```
 
 Re-running the exact same command resumes an interrupted calculation after
@@ -231,8 +232,19 @@ and progressive cationization (including the buried-site fallback on `Asp66`).
 # 1. Download deposited PDB and automatically retrieve its mapped UniProt record (P00698)
 cationize-protein fetch --pdb 1AKI --output lysozyme_fetch
 
-# 2. Keep protein ATOM/TER/END records (or use an incomplete template)
-grep -E '^(ATOM  |TER|END)' lysozyme_fetch/1AKI.pdb > lysozyme_protein.pdb
+# 2. Keep clean protein records (MODEL 1, conformer A / blank altLoc)
+python3 -c '
+from pathlib import Path
+lines, in_m1 = [], True
+for line in Path("lysozyme_fetch/1AKI.pdb").read_text().splitlines():
+    if line.startswith("MODEL "): in_m1 = line.split()[1] == "1"
+    elif line.startswith("ENDMDL"):
+        if in_m1: break
+    elif in_m1 and (line.startswith(("SSBOND", "TER", "END"))
+                    or (line.startswith("ATOM  ") and line[16] in (" ", "A"))):
+        lines.append(line[:16] + (" " if line.startswith("ATOM  ") else line[16:17]) + line[17:])
+Path("lysozyme_protein.pdb").write_text("\n".join(lines) + "\n")
+'
 
 # 3. Optional: if whole residues/loops are missing, reconstruct with MODELLER
 cationize-protein model --method modeller --pdb lysozyme_protein.pdb \
@@ -277,18 +289,17 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 | `--init-config` | Write an annotated TOML template to a new file and exit. | Not used |
 | `--write-config` | Also save the resolved settings to a new TOML file. Every run keeps a copy as `OUTPUT/run.toml`. | Not used |
 | `--percentages` | Saved cumulative levels (0–100); baseline 0% is always saved. | `25 50 75 100` |
-| `--engine` | Minimizer: `openmm`, `amber`, `sander` or `pmemd`. | `openmm`* |
+| `--engine` | Minimizer: `openmm`, `amber`, `sander` or `pmemd`. | `openmm` |
 | `--engine-executable` | Path to serial `sander` or `pmemd`. | Search `AMBERHOME` and `PATH` |
-| `--solver` | Potential: `coulomb`, `apbs` or `pbsa`. | `coulomb`* |
+| `--restraint-atoms` | Restrained native atoms: `backbone` (`N/CA/C/O` + disulfides) or `heavy` (anchors unmodified crystal heavy atoms for docking). | `backbone` |
+| `--solver` | Potential: `coulomb`, `apbs` or `pbsa`. | `coulomb` |
 | `--apbs` / `--pbsa` | Path to installed `apbs` or `pbsa` executable. | Private install, `PATH`, then saved path |
-| `--force-field` | Protein parameters: `ff14SB`, `ff19SB` or `ff99SBildn`. | `ff14SB`* |
+| `--force-field` | Protein parameters: `ff14SB`, `ff19SB` or `ff99SBildn`. | `ff14SB` |
 | `--formats` | Parameter exports: `amber`, `openmm`, `gromacs`. | `amber` |
 | `--protonation` | `propka` (re-check native protonation with PROPKA at each step) or `fixed` (keep all residue protonation states frozen as supplied in the input). | `propka` |
 | `--ph` | Target pH (0–14); use the same value in `prepare` and `run`. | `7.4` |
 | `--probe-radius` | Positive probe Lennard-Jones half-Rmin in Å. | `1.369` Å |
 | `--parameters` | Custom validated residue library directory. | Bundled library |
-
-*Omitted engine, solver and force field are prompted in interactive terminals, except with `--config`.
 
 </details>
 
@@ -317,9 +328,9 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 
 | Flag | Purpose | Default |
 |---|---|---|
-| `--platform` | OpenMM platform: `CPU`, `auto` (a working CUDA, else OpenCL, else CPU), `CUDA`, `OpenCL` or `Reference`. The planned site order does not depend on it; with `--relaxed-ranking` only `CPU` with one thread, and `Reference`, repeat bit for bit and other settings log a warning. | `CPU` |
-| `--threads` | OpenMM CPU threads. More than one is faster and not bit-for-bit reproducible. | `1` |
-| `--export-every-step` | Export and validate parameters at every substitution, not only at saved percentages. | Off |
+| `--platform` | OpenMM platform: `auto` (CUDA, else OpenCL, else CPU), `CPU`, `CUDA`, `OpenCL` or `Reference`. The planned site order does not depend on it; with `--relaxed-ranking` only `CPU` with one thread, and `Reference`, repeat bit for bit and other settings log a warning. | `auto` |
+| `--threads` | OpenMM CPU threads (`auto` selects up to 8 cores on CPU or 1 alongside GPU, or supply a positive integer). | `auto` |
+| `--export-every-step` / `--no-export-every-step` | Export and validate parameters at every substitution, not only at saved percentages. | Off |
 | `--temperature` | Temperature of the electrostatic calculation (K). | `298` K |
 | `--solute-dielectric` | Protein interior dielectric for PB. | `2` |
 | `--solvent-dielectric` | Solvent dielectric for electrostatics. | `78.5` |
@@ -328,13 +339,13 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 | `--pb-spacing` | Maximum fine-grid spacing for PB (Å). | `0.75` Å |
 | `--sampling-spacing` (alias `--grid-spacing`) | Spacing of the probe lattice built around each carboxyl group (Å). | `1` Å |
 | `--sphere-radius` | Radius of candidate sampling spheres around carboxyl oxygens (Å). | `5` Å |
-| `--relaxed-ranking` | Rank every step on the minimized structure instead of planning the whole order first on the supplied structure. Not repeatable on GPU or with several threads; combine with `--site-order` to repeat. | Off |
+| `--relaxed-ranking` / `--no-relaxed-ranking` | Rank every step on the minimized structure instead of planning the whole order first on the supplied structure. Combine `--no-relaxed-ranking` to override `run.toml`. | Off |
 | `--site-order` | Replay the carboxyl order of an earlier run (its `SITE_ORDER.csv`) instead of ranking. A shorter file hands the remaining steps to the ranking rule. | Off |
-| `--pbsa-nonlinear` | Use nonlinear PBSA (requires `--solver pbsa`). | Off (linear ICCG) |
-| `--keep-maps` | Keep potential DX maps produced at each APBS step. | Off |
+| `--pbsa-nonlinear` / `--no-pbsa-nonlinear` | Use nonlinear PBSA (requires `--solver pbsa`). | Off (linear ICCG) |
+| `--keep-maps` / `--no-keep-maps` | Keep potential DX maps produced at each APBS/PBSA step. | Off |
 | `--beam-width` | Number of steric-search candidates retained. | `8` |
 | `--max-iterations` | Maximum iterations per minimization. | `20000` |
-| `--restraint` | Native backbone/disulfide positional restraint strength, kcal/(mol Å²). | `10` kcal/(mol Å²) |
+| `--restraint` | Harmonic positional restraint strength on native atoms selected by `--restraint-atoms`, kcal/(mol Å²). | `10` kcal/(mol Å²) |
 | `--tolerance` | Minimization RMS force target, kcal/(mol Å). | `0.1` kcal/(mol Å) |
 | `--verbose` | Print additional diagnostic messages. | Off |
 

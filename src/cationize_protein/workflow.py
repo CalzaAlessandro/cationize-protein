@@ -12,6 +12,7 @@ import json
 import logging
 import importlib.metadata
 import importlib.util
+import math
 import numbers
 from pathlib import Path
 import shutil
@@ -19,11 +20,11 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import builder, catalog, parameter_assignment
+from . import builder, catalog, checkpoints as _checkpoints, parameter_assignment
 from ._hashing import sha256_file as _sha
 from ._placement import reproducible_placement
 from .electrostatics import APBSConfig
-from .potential_solvers import solve
+from .potential_solvers import screened_coulomb, solve
 from . import site_selection
 from .sterics import RotatableBond, choose_rotamer, derive_rotations
 from .topology import LEGACY_ALIASES, _REUSED_MAPS, inspect_structure
@@ -31,6 +32,13 @@ from .topology import LEGACY_ALIASES, _REUSED_MAPS, inspect_structure
 LOG = logging.getLogger(__name__)
 _VALIDATED = {'validated', 'reused_validated_HSA_template',
               'RESP_capped_Amber_and_OpenMM_validated'}
+
+_json = _checkpoints.write_json
+verify_artifacts = _checkpoints.verify_artifacts
+_attempt_directory = _checkpoints.attempt_directory
+_copy_artifact = _checkpoints.copy_artifact
+_read_checkpoint = _checkpoints.read_checkpoint
+_write_site_order = _checkpoints.write_site_order
 
 
 class WorkflowError(RuntimeError):
@@ -51,10 +59,10 @@ class WorkflowConfig:
     keep_maps: bool = False
     platform: str = 'CPU'
     restraint_kcal_A2: float = 10.0
+    restraint_atoms: str = 'backbone'
     tolerance_kcal_A: float = 0.1
     max_iterations: int = 20000
     beam_width: int = 8
-    export_amber: bool = False
     force_field: str = 'ff14SB'
     engine: str = 'openmm'
     engine_executable: str | None = None
@@ -87,30 +95,6 @@ def stage_counts(total_groups: int, percentages=(25, 50, 75, 100)):
     return [(format(p.normalize(), 'f'), int((Decimal(int(total_groups)) * p / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))) for p in parsed]
 
 
-def _json(path, value):
-    path = Path(path)
-    if path.exists() or path.is_symlink():
-        raise FileExistsError(path)
-    temporary = path.with_name('.' + path.name + '.tmp')
-    with temporary.open('x') as handle:
-        json.dump(value, handle, indent=2, allow_nan=False)
-        handle.write('\n')
-    temporary.replace(path)
-
-
-def verify_artifacts(directory, hashes):
-    """Verify committed relative paths without following any symlink component."""
-    directory = Path(directory)
-    for name, expected in hashes.items():
-        path = directory / name
-        relative=Path(name)
-        unsafe=relative.is_absolute() or not relative.parts or any(p in {'.','..'} for p in relative.parts)
-        unsafe=unsafe or directory.is_symlink() or any(directory.joinpath(*relative.parts[:i]).is_symlink()
-                                                       for i in range(1,len(relative.parts)+1))
-        if unsafe or not path.is_file() or _sha(path) != expected:
-            raise WorkflowError(f'Checkpoint artifact is missing, unsafe, or changed: {path}')
-
-
 def validate_inputs(config: WorkflowConfig):
     """Read-only validation/fingerprint, also guarding automatic run reuse."""
     paired = config.topology_path is not None and config.coordinates_path is not None
@@ -122,6 +106,8 @@ def validate_inputs(config: WorkflowConfig):
             raise ValueError(f'{name} must be finite and positive')
     if not isinstance(config.max_iterations, int) or config.max_iterations < 1 or not isinstance(config.beam_width, int) or config.beam_width < 1:
         raise ValueError('Iteration count and beam width must be positive integers')
+    if config.restraint_atoms not in {'backbone', 'heavy'}:
+        raise ValueError("restraint_atoms must be 'backbone' or 'heavy'")
     if isinstance(config.threads, bool) or not isinstance(config.threads, int) or config.threads < 1:
         raise ValueError('Thread count must be a positive integer')
     labels = [label for label, _ in stage_counts(0, config.percentages)]
@@ -176,18 +162,19 @@ def validate_inputs(config: WorkflowConfig):
                      keep_maps=config.keep_maps, platform=config.platform, threads=config.threads,
                      export_every_step=config.export_every_step,
                      restraint_kcal_A2=config.restraint_kcal_A2,
+                     restraint_atoms=config.restraint_atoms,
                      tolerance_kcal_A=config.tolerance_kcal_A, max_iterations=config.max_iterations,
-                     beam_width=config.beam_width, export_amber=config.export_amber,
+                     beam_width=config.beam_width,
                      force_field=config.force_field,engine=config.engine,solver=config.solver,pbsa_nonlinear=config.pbsa_nonlinear,
                      engine_executable=engine_binary,engine_sha256=_sha(engine_binary) if engine_binary else None,
                      protonation=config.protonation,pH=config.pH,formats=list(config.formats),
                      dependency_versions={name: _version(name) for name in ('openmm','parmed','propka','numpy','scipy')},
                      implementation_sha256={name: _sha(Path(__file__).with_name(name)) for name in
-                                            ('workflow.py', 'topology.py', 'electrostatics.py', 'sterics.py',
+                                            ('workflow.py', 'checkpoints.py', 'topology.py', 'electrostatics.py', 'sterics.py',
                                              'builder.py', 'openmm_backend.py', 'catalog.py', 'off.py',
                                              'forcefields.py','parameter_assignment.py','minimization.py','exports.py','amber_bundle.py',
                                              'protonation.py','native_states.py','preflight.py','potential_solvers.py','gromacs_export.py',
-                                             'residue_library.py','off.py','_hashing.py','_placement.py','site_selection.py')})
+                                             'residue_library.py','_hashing.py','_placement.py','site_selection.py')})
     output = Path(config.output_dir)
     if output.is_symlink():
         raise WorkflowError('Output directories must not be symlinks')
@@ -242,10 +229,19 @@ def _normalize_labels(structure):
     disulfide = {id(atom.residue) for bond in structure.bonds
                  if bond.atom1.name == bond.atom2.name == 'SG'
                  for atom in (bond.atom1, bond.atom2)}
+    truncated = {}
     for residue in structure.residues:
+        raw_chain = str(residue.chain or '').strip()
+        if raw_chain:
+            short = raw_chain[0]
+            if short in truncated and truncated[short] != raw_chain:
+                raise WorkflowError(
+                    f'PDB chain IDs {truncated[short]!r} and {raw_chain!r} collide under 1-character PDB truncation'
+                )
+            truncated[short] = raw_chain
         residue.name = LEGACY_ALIASES.get(residue.name, residue.name)
-        if residue.chain and len(str(residue.chain).strip()) > 1:
-            residue.chain = str(residue.chain).strip()[0]
+        if raw_chain and len(raw_chain) > 1:
+            residue.chain = raw_chain[0]
         if residue.insertion_code and len(str(residue.insertion_code).strip()) > 1:
             residue.insertion_code = ''
         if residue.name == 'HIS':
@@ -258,7 +254,71 @@ def _normalize_labels(structure):
     return structure
 
 
-def _pdb_structure(path, parameters, force_field='ff14SB', pH=7.4, *, allow_automatic_histidines=False):
+def _repair_bad_xh_bonds(typed, parameters, force_field):
+    """Locally relax only hydrogen positions if PDBFixer/addHydrogens placed distorted X-H bonds."""
+    from openmm import Context, LocalEnergyMinimizer, Platform, VerletIntegrator, unit
+    from openmm.app import CutoffNonPeriodic
+    from .forcefields import load_forcefield
+
+    if not typed.bonds:
+        return typed
+    xyz = np.asarray(typed.coordinates, dtype=float)
+    xh_pairs = np.array(
+        [(b.atom1.idx, b.atom2.idx) for b in typed.bonds
+         if b.atom1.atomic_number == 1 or b.atom2.atomic_number == 1],
+        dtype=int,
+    )
+    if not len(xh_pairs):
+        return typed
+    dists = np.linalg.norm(xyz[xh_pairs[:, 0]] - xyz[xh_pairs[:, 1]], axis=1)
+    bad = (dists < 0.65) | (dists > 1.50)
+    if not np.any(bad):
+        return typed
+    LOG.warning(
+        'Detected %d distorted X-H bond(s) after hydrogen placement (min %.3f A, max %.3f A); '
+        'running deterministic H-only local relaxation with heavy atoms fixed',
+        int(np.sum(bad)), float(np.min(dists[bad])), float(np.max(dists[bad])),
+    )
+    ff = load_forcefield(parameters, force_field, implicit=False, names=[])
+    local_system = ff.createSystem(
+        typed.topology,
+        nonbondedMethod=CutoffNonPeriodic,
+        nonbondedCutoff=1.0 * unit.nanometer,
+        constraints=None,
+        rigidWater=False,
+        removeCMMotion=False,
+    )
+    heavy_mask = np.array([a.atomic_number != 1 for a in typed.atoms], dtype=bool)
+    for i in np.flatnonzero(heavy_mask):
+        local_system.setParticleMass(int(i), 0.0)
+    integrator = VerletIntegrator(0.001 * unit.picoseconds)
+    try:
+        platform = Platform.getPlatformByName('CPU')
+        properties = {'Threads': '1'}
+    except Exception:
+        platform = Platform.getPlatformByName('Reference')
+        properties = {}
+    context = Context(local_system, integrator, platform, properties)
+    try:
+        context.setPositions(xyz * unit.angstrom)
+        LocalEnergyMinimizer.minimize(
+            context, 10.0 * unit.kilojoules_per_mole / unit.nanometer, 500
+        )
+        new_xyz = np.asarray(
+            context.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(unit.angstrom),
+            dtype=float,
+        )
+    finally:
+        del context, integrator
+    if not np.allclose(new_xyz[heavy_mask], xyz[heavy_mask], atol=1e-6, rtol=0.0):
+        raise WorkflowError('Hydrogen-only local repair moved heavy-atom coordinates')
+    new_xyz[heavy_mask] = xyz[heavy_mask]
+    typed.coordinates = new_xyz
+    return typed
+
+
+def _pdb_structure(path, parameters, force_field='ff14SB', pH=7.4, *,
+                   allow_automatic_histidines=False, pdb_report=None):
     raw = []
     last = None
     for line in Path(path).read_text().splitlines():
@@ -277,8 +337,10 @@ def _pdb_structure(path, parameters, force_field='ff14SB', pH=7.4, *, allow_auto
     from openmm.app import Modeller, PDBFile
     from .forcefields import load_forcefield
     pdb = PDBFile(str(path))
-    from .preflight import check_pdb
-    _verify_declared_disulfides(pdb,check_pdb(path))
+    if pdb_report is None:
+        from .preflight import check_pdb
+        pdb_report = check_pdb(path)
+    _verify_declared_disulfides(pdb, pdb_report)
     residues = list(pdb.topology.residues())
     if len(raw) != len(residues):
         raise WorkflowError('PDB residue identities are ambiguous; provide one resolved model')
@@ -305,13 +367,14 @@ def _pdb_structure(path, parameters, force_field='ff14SB', pH=7.4, *, allow_auto
             variants.append(None)
     modeller = Modeller(pdb.topology, pdb.positions)
     with reproducible_placement() as platform:
-        modeller.addHydrogens(load_forcefield(parameters,force_field,names=[]),pH=pH,variants=variants,platform=platform)
+        modeller.addHydrogens(load_forcefield(parameters, force_field, names=[]), pH=pH, variants=variants, platform=platform)
     structure = parmed.openmm.load_topology(modeller.topology, xyz=modeller.positions)
     for residue, variant in zip(structure.residues, variants):
         if variant:
             residue.name = variant
     structure = _normalize_labels(structure)
-    typed, system = parameter_assignment.parameterize(structure, parameters,force_field=force_field,names=[])
+    typed, system = parameter_assignment.parameterize(structure, parameters, force_field=force_field, names=[])
+    typed = _repair_bad_xh_bonds(typed, parameters, force_field)
     return typed, system
 
 
@@ -408,9 +471,9 @@ def _load_topology_and_coordinates(topology_path, coordinates_path):
         return structure
 
 
-def _initial_structure(config):
+def _initial_structure(config, *, pdb_report=None):
     if config.pdb_path is not None:
-        return _pdb_structure(config.pdb_path, config.parameters_dir,config.force_field,config.pH)
+        return _pdb_structure(config.pdb_path, config.parameters_dir, config.force_field, config.pH, pdb_report=pdb_report)
     structure = _normalize_labels(_load_topology_and_coordinates(config.topology_path, config.coordinates_path))
     typed, system = parameter_assignment.parameterize(structure,config.parameters_dir,force_field=config.force_field)
     info = inspect_structure(typed)
@@ -418,10 +481,29 @@ def _initial_structure(config):
     return typed, system
 
 
-def _native_reference(info):
+def _native_reference(info, mode='backbone'):
+    if mode == 'heavy':
+        return {
+            f'{residue.ordinal}|{name}': info.coordinates[index].tolist()
+            for residue in info.residues
+            for name, index in residue.native_atom_indices.items()
+            if info.atoms[index].atomic_number != 1
+        }
     return {f'{residue.ordinal}|{name}': info.coordinates[index].tolist()
             for residue in info.residues for name, index in residue.native_atom_indices.items()
             if name in {'N', 'CA', 'C', 'O', 'SG'} and index in info.protected_atoms}
+
+
+def _restraint_indices(info, mode='backbone'):
+    if mode == 'heavy':
+        native_heavy = {
+            index
+            for residue in info.residues
+            for index in residue.native_atom_indices.values()
+            if info.atoms[index].atomic_number != 1
+        }
+        return tuple(sorted(set(info.protected_atoms) | native_heavy))
+    return tuple(info.protected_atoms)
 
 
 def _reference_positions(info, reference):
@@ -467,11 +549,25 @@ def inherited_atom_map(structure, residue_state, template, target_spec):
 
 def _rotatable_bonds(structure, info, ordinal):
     members = set(info.residues[ordinal - 1].atom_indices)
-    graph = [set() for _ in info.atoms]
+    local_nodes = set(members)
+    local_edges = []
     for i, j in info.bonds:
-        graph[i].add(j)
-        graph[j].add(i)
-    residue_ids = [str(atom.residue_ordinal) for atom in info.atoms]
+        if i in members or j in members:
+            local_nodes.add(i)
+            local_nodes.add(j)
+            local_edges.append((i, j))
+    ordered_nodes = sorted(local_nodes)
+    remap = {old: new for new, old in enumerate(ordered_nodes)}
+    remapped_bonds = [(remap[i], remap[j]) for i, j in local_edges]
+    local_graph = [set() for _ in ordered_nodes]
+    for i, j in local_edges:
+        local_graph[remap[i]].add(remap[j])
+        local_graph[remap[j]].add(remap[i])
+    local_residue_ids = [str(info.atoms[old].residue_ordinal) for old in ordered_nodes]
+    local_protected = {remap[i] for i in info.protected_atoms if i in remap}
+    local_disulfides = tuple(
+        (remap[i], remap[j]) for i, j in info.disulfide_bonds if i in remap and j in remap
+    )
     axes = []
     for bond in structure.bonds:
         i, j = bond.atom1.idx, bond.atom2.idx
@@ -480,28 +576,40 @@ def _rotatable_bonds(structure, info, ordinal):
         # Preserve amide and guanidinium/amidinium resonance when OFF has order 1.
         if {bond.atom1.atomic_number, bond.atom2.atomic_number} == {6, 7}:
             carbon = i if bond.atom1.atomic_number == 6 else j
-            if (any(info.atoms[k].atomic_number == 8 for k in graph[carbon])
-                    or sum(info.atoms[k].atomic_number == 7 for k in graph[carbon]) >= 2):
+            rc = remap[carbon]
+            if (any(info.atoms[ordered_nodes[k]].atomic_number == 8 for k in local_graph[rc])
+                    or sum(info.atoms[ordered_nodes[k]].atomic_number == 7 for k in local_graph[rc]) >= 2):
                 continue
         for base, tip in ((i, j), (j, i)):
-            axis = RotatableBond(base, tip)
             try:
-                derive_rotations(info.bonds, [axis], residue_ids,
-                                 protected_atoms=info.protected_atoms,
-                                 disulfide_bonds=info.disulfide_bonds)
+                derive_rotations(remapped_bonds, [RotatableBond(remap[base], remap[tip])], local_residue_ids,
+                                 protected_atoms=local_protected,
+                                 disulfide_bonds=local_disulfides)
             except ValueError:
                 continue
-            axes.append(axis)
+            axes.append(RotatableBond(base, tip))
             break
     return sorted(axes, key=lambda axis: (axis.base, axis.tip))
 
 
 def _geometry(info):
-    distances = [np.linalg.norm(info.coordinates[i] - info.coordinates[j]) for i, j in info.bonds]
-    if distances and (min(distances) < 0.6 or max(distances) > 2.5):
-        raise WorkflowError('Invalid covalent geometry after placement/minimization')
-    return dict(min_bond_A=float(min(distances)) if distances else None,
-                max_bond_A=float(max(distances)) if distances else None)
+    if not info.bonds:
+        return dict(min_bond_A=None, max_bond_A=None)
+    edges = np.asarray(info.bonds, dtype=int)
+    distances = np.linalg.norm(info.coordinates[edges[:, 0]] - info.coordinates[edges[:, 1]], axis=1)
+    min_d = float(np.min(distances))
+    max_d = float(np.max(distances))
+    if min_d < 0.6 or max_d > 2.5:
+        bad = np.flatnonzero((distances < 0.6) | (distances > 2.5))[:8]
+        details = ', '.join(
+            f'{info.atoms[edges[k, 0]].residue_name} '
+            f'{info.residues[info.atoms[edges[k, 0]].residue_ordinal - 1].chain_id}:'
+            f'{info.residues[info.atoms[edges[k, 0]].residue_ordinal - 1].original_id or info.atoms[edges[k, 0]].residue_ordinal} '
+            f'{info.atoms[edges[k, 0]].name}-{info.atoms[edges[k, 1]].name}={distances[k]:.3f} A'
+            for k in bad
+        )
+        raise WorkflowError(f'Invalid covalent geometry after placement/minimization: {details}')
+    return dict(min_bond_A=min_d, max_bond_A=max_d)
 
 
 def _export_amber(structure, directory):
@@ -532,117 +640,47 @@ def _vacuum_system(structure, parameters_dir, force_field):
     return parameter_assignment.parameterize(structure, parameters_dir, force_field=force_field)
 
 
-def _save_checkpoint(structure, system, directory, metadata, *, export_amber=False,
-                     formats=None,force_field='ff14SB',audit_directory=None,preflight=None):
-    from openmm import XmlSerializer
-    directory.mkdir(parents=True, exist_ok=False)
-    info = inspect_structure(structure)
-    pdb, graph = builder.export_mutation_pdb(structure)
-    (directory / 'protein.pdb').write_text(pdb)
-    (directory / 'system.xml').write_text(XmlSerializer.serialize(system))
-    graph['requires_parameterization'] = False
-    _json(directory / 'state.json', dict(graph=graph, masses=[float(a.mass) for a in structure.atoms],
-                                         pb_radii_A=info.pb_radii_A.tolist(), lj_radii_A=info.lj_radii_A.tolist()))
-    files = ['protein.pdb', 'system.xml', 'state.json']
-    record = dict(metadata)
-    if formats is not None or export_amber:
-        from .exports import export_system
-        physical,_=_vacuum_system(structure,metadata['parameters_dir'],force_field)
-        record['physical_exports']=export_system(physical,directory/'exports',
-                    formats=formats or ('amber',),force_field=force_field)
-        files.extend(str(p.relative_to(directory)) for p in sorted((directory/'exports').rglob('*')) if p.is_file())
-    if audit_directory is not None and Path(audit_directory).is_dir():
-        shutil.copytree(audit_directory,directory/'protonation')
-        files.extend(str(p.relative_to(directory)) for p in sorted((directory/'protonation').rglob('*')) if p.is_file())
-    if preflight is not None:
-        _json(directory/'PDB_CHECK.json',preflight);files.append('PDB_CHECK.json')
-    record['artifacts'] = {name: _sha(directory / name) for name in files}
-    _json(directory / 'STEP_COMPLETE.json', record)
-    return record
-
-
-def _read_checkpoint(directory):
-    import parmed
-    from openmm import XmlSerializer, unit
-    directory = Path(directory)
-    marker = json.loads((directory / 'STEP_COMPLETE.json').read_text())
-    verify_artifacts(directory, marker['artifacts'])
-    state = json.loads((directory / 'state.json').read_text())
-    graph = state['graph']
-    untyped = parmed.Structure()
-    for source in graph['residues']:
-        residue = parmed.Residue(source['name'], source['source_number'], chain=source['chain'],
-                                 insertion_code=source['insertion_code'], segid=source['segid'],
-                                 list=untyped.residues)
-        untyped.residues.append(residue)
-    for atom, mass in zip(graph['atoms'], state['masses']):
-        created = parmed.Atom(name=atom['name'], atomic_number=atom['atomic_number'], mass=mass)
-        untyped.residues[atom['residue']].add_atom(created)
-        untyped.atoms.append(created)
-    for i, j, order in graph['bonds']:
-        untyped.bonds.append(parmed.Bond(untyped.atoms[i], untyped.atoms[j], order=order))
-    system = XmlSerializer.deserialize((directory / 'system.xml').read_text())
-    structure = parmed.openmm.load_topology(untyped.topology, system,
-                                           xyz=np.array(graph['coordinates_A']) * unit.angstrom)
-    for source, residue in zip(graph['residues'], structure.residues):
-        residue.name, residue.number, residue.chain = source['name'], source['source_number'], source['chain']
-        residue.insertion_code, residue.segid, residue.ter = source['insertion_code'], source['segid'], source['declared_ter']
-    for atom, radius in zip(structure.atoms, state['pb_radii_A']):
-        atom.solvent_radius = radius
-    info = inspect_structure(structure)
-    if not np.allclose(info.charges_e, [a['charge_e'] for a in graph['atoms']], atol=1e-8, rtol=0) or not np.allclose(info.lj_radii_A, state['lj_radii_A'], atol=1e-8, rtol=0):
-        raise WorkflowError('XML/JSON checkpoint physical parameters disagree')
-    return structure, system, marker
+def _save_checkpoint(structure, system, directory, metadata, *,
+                     formats=None, force_field='ff14SB', audit_directory=None, preflight=None):
+    return _checkpoints.save_checkpoint(
+        structure, system, directory, metadata,
+        formats=formats, force_field=force_field,
+        audit_directory=audit_directory, preflight=preflight,
+        vacuum_fn=_vacuum_system,
+    )
 
 
 def _export_stage(root, label, checkpoint, metadata):
-    destination = root / label
-    if destination.exists():
-        marker = destination / 'STAGE_COMPLETE.json'
-        if not marker.is_file():
-            if destination.is_symlink() or not destination.is_dir():raise WorkflowError('Unsafe incomplete stage export')
-            failed=_attempt_directory(root/'internal'/'partial_exports',0)
-            destination.rename(failed/str(label))
-            return _export_stage(root,label,checkpoint,metadata)
-        saved = json.loads(marker.read_text())
-        verify_artifacts(destination, saved['artifacts'])
-        if saved['checkpoint_sha256'] != _sha(checkpoint / 'STEP_COMPLETE.json'):
-            raise WorkflowError('Stage export points to a different checkpoint')
-        return saved
-    staging=_attempt_directory(root/'internal'/'stage_exports',0)
-    source = json.loads((checkpoint / 'STEP_COMPLETE.json').read_text())
-    verify_artifacts(checkpoint, source['artifacts'])
-    for name in source['artifacts']:
-        (staging/name).parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(checkpoint / name, staging / name)
-    result = dict(metadata, checkpoint_sha256=_sha(checkpoint / 'STEP_COMPLETE.json'),
-                  source_checkpoint=str(checkpoint.relative_to(root)),
-                  protein_charge_e=source['protein_charge_e'], checkpoint_metadata=source,
-                  artifacts={name: _sha(staging / name) for name in source['artifacts']})
-    _json(staging / 'STAGE_COMPLETE.json', result)
-    staging.rename(destination)
-    LOG.info('Saved %s%% checkpoint: %s',label,destination)
-    return result
+    return _checkpoints.export_stage(root, label, checkpoint, metadata, copy_fn=_copy_artifact)
 
 
-def _attempt_directory(root, step):
-    root.mkdir(parents=True,exist_ok=True)
-    index = 1
-    while True:
-        directory = root / f'{step:06d}_attempt{index:03d}'
-        try:
-            directory.mkdir()
-            return directory
-        except FileExistsError:
-            index += 1
-
-
-def _minimize(structure,config,reference_positions,directory=None):
+def _minimize(structure, config, reference_positions, directory=None, *, restraint_indices=None):
     from .minimization import minimize
+    indices = _restraint_indices(inspect_structure(structure), config.restraint_atoms) if restraint_indices is None else restraint_indices
     return minimize(structure,config.parameters_dir,force_field=config.force_field,engine=config.engine,
         executable=config.engine_executable,directory=directory,reference_positions=reference_positions,
         restraint_kcal_A2=config.restraint_kcal_A2,tolerance_kcal_A=config.tolerance_kcal_A,
-        max_iterations=config.max_iterations,platform=config.platform,threads=config.threads)
+        max_iterations=config.max_iterations,platform=config.platform,threads=config.threads,
+        restraint_indices=indices)
+
+
+def _checkpoint_protonation(protonation):
+    """Strip bulky per-atom mappings from STEP_COMPLETE summaries while keeping persistence state."""
+    if protonation.get('mode') == 'fixed':
+        return protonation
+    history = protonation.get('history', {})
+    summary = dict(
+        mode=protonation.get('mode'),
+        pH=protonation.get('pH'),
+        proposed_native_states=history.get('proposed_native_states', {}),
+        applicable_native_states=history.get('applicable_native_states', {}),
+        has_unsupported_proposals=history.get('has_unsupported_proposals', False),
+        policy_file='protonation/POLICY.json',
+        history=dict(proposed_native_states=history.get('proposed_native_states', {})),
+    )
+    if 'state_changes' in protonation:
+        summary['state_changes'] = protonation['state_changes']
+    return summary
 
 
 def _protonate(structure,directory,config,reference,previous=None):
@@ -665,7 +703,9 @@ def _protonate(structure,directory,config,reference,previous=None):
                     decision.update(status='held_unsupported_context',reason=f'{config.force_field} has no matching native terminal/context template for {state}')
             record['has_unsupported_proposals']=True
     record['applicable_native_states']=changes
-    result=dict(mode='propka',pH=config.pH,before=record,history=record)
+    disk_record = {k: v for k, v in record.items() if k != 'mapping'}
+    policy_disk = dict(mode='propka', pH=config.pH, before=disk_record, history_same_as='before')
+    result=dict(mode='propka',pH=config.pH,before=disk_record,history=disk_record)
     if changes:
         LOG.info('PROPKA: rebuilding native states %s, then minimizing again',changes)
         structure,_,applied=apply_native_states(structure,changes,config.parameters_dir,force_field=config.force_field)
@@ -674,26 +714,79 @@ def _protonate(structure,directory,config,reference,previous=None):
         # A post-minimum audit checks the new structure but cannot constitute
         # a second chemical step for the persistence criterion.
         after=audit(structure,directory/'after',previous_proposals=None,pH=config.pH,supported_native_states=set(contexts))
-        result.update(state_changes=applied,rebuild_minimization=minimum,after=after,history=after)
+        after_disk = {k: v for k, v in after.items() if k != 'mapping'}
+        result.update(state_changes=applied,rebuild_minimization=minimum,after=after_disk,history=after_disk)
+        policy_disk = result
     held=[d for d in result['history']['decisions'] if d['status'].startswith('held_unsupported') or d['status']=='held_modified_template']
     if held:LOG.warning('PROPKA: %d proposals retained because their fitted/native template is unavailable; see protonation/POLICY.json',len(held))
     directory.mkdir(parents=True,exist_ok=True)
-    _json(directory/'POLICY.json',result)
+    _json(directory/'POLICY.json', policy_disk, compact=True)
     return structure,result
 
 
-def _mutate(structure, info, candidate, library, config, reference,directory=None,*,relax=True):
+_MBONDI2_RADII = {1: 1.2, 6: 1.7, 7: 1.55, 8: 1.5, 15: 1.85, 16: 1.8}
+
+
+def _assign_plan_residue_params(replaced, residx, parameters_dir, force_field):
+    """Assign exact ForceField charges/LJ/mbondi2 radii to one mutated residue in O(1)."""
+    import parmed as pmd
+    from .forcefields import load_forcefield
+
+    residue = replaced.residues[residx]
+    target_name = residue.name
+    try:
+        ff = load_forcefield(parameters_dir, force_field, implicit=False, names=[target_name])
+        nb_gen = next(g for g in ff._forces if type(g).__name__ == 'NonbondedGenerator')
+        ft = ff._templates[target_name]
+    except Exception:
+        return None
+    n_bonded_h = set()
+    for b in replaced.bonds:
+        a1, a2 = b.atom1, b.atom2
+        if a1.residue is residue and a2.residue is residue:
+            if a1.atomic_number == 1 and a2.atomic_number == 7:
+                n_bonded_h.add(a1.idx)
+            elif a2.atomic_number == 1 and a1.atomic_number == 7:
+                n_bonded_h.add(a2.idx)
+    half_rmin_scale = 10.0 * (2.0 ** (1.0 / 6.0)) * 0.5
+    for atom in residue.atoms:
+        ta = ft.atoms[ft.getAtomIndexByName(atom.name)]
+        nb_p = nb_gen.params.paramsForType[ta.type]
+        atom.charge = float(ta.parameters.get('charge', nb_p.get('charge', atom.charge)))
+        sigma_nm = float(nb_p['sigma'])
+        eps_kj = float(nb_p['epsilon'])
+        rmin_half = sigma_nm * half_rmin_scale
+        eps_kcal = eps_kj / 4.184
+        atype = pmd.AtomType(
+            name=str(atom.type or ta.type),
+            number=None,
+            mass=float(atom.mass),
+            atomic_number=int(atom.atomic_number),
+        )
+        atype.set_lj_params(eps=eps_kcal, rmin=rmin_half)
+        atom.atom_type = atype
+        atom.solvent_radius = 1.3 if atom.idx in n_bonded_h else _MBONDI2_RADII.get(atom.atomic_number, 1.5)
+    # Invalidate stale ParmEd/system caches inherited from prior mutations.
+    for attr in ('_cationize_system', '_cationize_atom_types', '_cationize_assignment'):
+        if hasattr(replaced, attr):
+            delattr(replaced, attr)
+    return replaced
+
+
+def _mutate(structure, info, candidate, library, config, reference, directory=None, *, relax=True, fast_plan=False):
     import parmed
     templates = parmed.amber.AmberOFFLibrary.parse(str(library))
     template = templates[candidate.target_spec['name']]
     state = info.residues[candidate.residue_ordinal - 1]
     mapping = inherited_atom_map(structure, state, template, candidate.target_spec)
     replaced = builder.replace_residue(structure, state.ordinal - 1, template, mapping)
-    names = sorted(set(_used_templates(info, config.parameters_dir)) | {candidate.target_spec['name']})
-    # A partial state can disappear when its remaining terminal/side group is changed.
-    present = {residue.name for residue in replaced.residues}
-    names = [name for name in names if name in present]
-    typed, _ = parameter_assignment.parameterize(replaced, config.parameters_dir,force_field=config.force_field,names=names)
+    typed = _assign_plan_residue_params(replaced, state.ordinal - 1, config.parameters_dir, config.force_field) if (fast_plan or relax) else None
+    if typed is None:
+        names = sorted(set(_used_templates(info, config.parameters_dir)) | {candidate.target_spec['name']})
+        # A partial state can disappear when its remaining terminal/side group is changed.
+        present = {residue.name for residue in replaced.residues}
+        names = [name for name in names if name in present]
+        typed, _ = parameter_assignment.parameterize(replaced, config.parameters_dir, force_field=config.force_field, names=names)
     current = inspect_structure(typed)
     placement = _geometry(current)
     axes = _rotatable_bonds(typed, current, state.ordinal)
@@ -705,10 +798,20 @@ def _mutate(structure, info, candidate, library, config, reference,directory=Non
             protected_atoms=current.protected_atoms, disulfide_bonds=current.disulfide_bonds,
             beam_width=config.beam_width)
     current = inspect_structure(typed)
-    minimized, minimization = (_minimize(typed,config,_reference_positions(current,reference),directory)
-                               if relax else (typed, None))
-    final, system = _vacuum_system(minimized,config.parameters_dir,config.force_field)
-    final_info = inspect_structure(final)
+    if relax:
+        minimized, minimization = _minimize(
+            typed, config, _reference_positions(current, reference), directory,
+            restraint_indices=_restraint_indices(current, config.restraint_atoms),
+        )
+        final, system = _vacuum_system(minimized, config.parameters_dir, config.force_field)
+        final_info = inspect_structure(final)
+    elif fast_plan and getattr(typed, '_cationize_system', None) is None:
+        final, system, minimization = typed, None, None
+        final_info = current
+    else:
+        final, system = _vacuum_system(typed, config.parameters_dir, config.force_field)
+        minimization = None
+        final_info = inspect_structure(final)
     if len(final_info.residues) != len(info.residues) or sum(len(r.modified_groups) for r in final_info.residues) != sum(len(r.modified_groups) for r in info.residues) + 1:
         raise WorkflowError('Mutation did not add exactly one independent chemical group')
     old_ss = {tuple(sorted((info.atoms[i].residue_ordinal, info.atoms[j].residue_ordinal))) for i, j in info.disulfide_bonds}
@@ -788,12 +891,48 @@ def _selection_record(info, step, candidate, ranking, tied, *, replayed):
     row = next((item for item in ranking if item.candidate_id == candidate.candidate_id), None)
     others = [item.score_kBT for item in ranking if item is not row]
     state = info.residues[candidate.residue_ordinal - 1]
+    gap = max(0.0, min(others) - row.score_kBT) if row and others else None
     return row, dict(step=step, candidate_id=candidate.candidate_id, chain=state.chain_id,
                      residue=state.original_id or '', residue_name=state.input_name, group=candidate.group,
                      score_kBT=row.score_kBT if row else None,
-                     gap_to_next_kBT=min(others) - row.score_kBT if row and others else None,
+                     gap_to_next_kBT=gap,
                      tied_sites=len(tied) if ranking else None, replayed=replayed,
                      rule_choice=ranking[0].candidate_id if ranking else None)
+
+
+def _rank_from_cache(site_cache, info, config, step, total_groups):
+    """Build exact ranking outputs from per-candidate cached sample potentials."""
+    pieces, weights, phi_parts, indices, offset = [], [], [], {}, 0
+    for cid in _carboxyl_groups(info):
+        entry = site_cache[cid]
+        pts, w, phi = entry['points'], entry['weights'], entry['phi']
+        indices[cid] = np.arange(offset, offset + len(pts))
+        if len(pts):
+            pieces.append(pts)
+            weights.append(w)
+            phi_parts.append(phi)
+            offset += len(pts)
+    if not pieces:
+        return [], sorted(info.candidates, key=lambda c: c.candidate_id), {}, None
+    points = np.concatenate(pieces, axis=0)
+    samples = site_selection.SiteSamples(
+        points, indices, np.zeros(len(points), dtype=bool), np.concatenate(weights)
+    )
+    scores = np.concatenate(phi_parts)
+    rows, unavailable = site_selection.rank_sites(scores, samples, spacing_A=config.sampling_spacing_A)
+    ranking, tied = site_selection.order_sites(rows, info.candidates)
+    if unavailable:
+        LOG.warning(
+            'Step %d/%d: %d buried carboxyl group(s) not accessible at probe radius %.4g A (%s); '
+            'ranking accessible sites first',
+            step, total_groups, len(unavailable), config.probe_radius_A, ', '.join(unavailable),
+        )
+    record = dict(rule=site_selection.SITE_RULE, rows=[asdict(row) for row in ranking], unavailable=unavailable)
+    if len(tied) > 1:
+        record['tied_at_top'] = tied
+        LOG.warning('Step %d/%d: %d sites have the same score (symmetry copies); residue order selects %s from %s',
+                    step, total_groups, len(tied), tied[0], ', '.join(tied))
+    return ranking, tied, record, (scores, samples)
 
 
 def _plan_site_order(config, structure, reference, total_groups, count, directory):
@@ -808,20 +947,148 @@ def _plan_site_order(config, structure, reference, total_groups, count, director
         failed = _attempt_directory(directory.parent / 'partial_plans', 0)
         directory.rename(failed / 'plan')
     selections = []
+    use_incremental = config.solver == 'coulomb' and count > 1
+    fast_plan = config.solver != 'pbsa'
+    site_cache = None
+    prev_mut = None
     for step in range(1, count + 1):
         info = inspect_structure(structure)
         attempt = directory / f'{step:06d}'
         attempt.mkdir(parents=True)
-        ranking, tied, record, _ = _rank_sites(structure, info, step, total_groups, attempt, config)
+        cand_by_id = {c.candidate_id: c for c in info.candidates}
+        if not use_incremental or site_cache is None or prev_mut is None:
+            if not use_incremental:
+                ranking, tied, record, _ = _rank_sites(structure, info, step, total_groups, attempt, config)
+            else:
+                LOG.info('Step %d/%d: evaluating COULOMB potential for %d remaining carboxyl groups',
+                         step, total_groups, len(info.candidates))
+                groups = _carboxyl_groups(info)
+                sampling = dict(spacing_A=config.sampling_spacing_A, sphere_radius_A=config.sphere_radius_A)
+                samples = site_selection.sample_sites(
+                    info.coordinates, info.lj_radii_A, groups, config.probe_radius_A, **sampling
+                )
+                if groups and not any(len(idx) for idx in samples.indices.values()):
+                    ranking, tied, record, _ = _rank_sites(structure, info, step, total_groups, attempt, config)
+                    site_cache = None
+                else:
+                    scores, _ = solve(
+                        structure, info, samples, attempt / 'pb', config.apbs, solver='coulomb',
+                        provenance=dict(step=step, total_carboxyl_groups=total_groups), keep_map=config.keep_maps,
+                    )
+                    site_cache = {}
+                    for cid, (_, o1, o2) in groups.items():
+                        idx = samples.indices[cid]
+                        pts = samples.points[idx]
+                        mid = (info.coordinates[o1] + info.coordinates[o2]) * 0.5
+                        half_oo = max(
+                            float(np.linalg.norm(info.coordinates[o1] - mid)),
+                            float(np.linalg.norm(info.coordinates[o2] - mid)),
+                        )
+                        extent = config.sphere_radius_A + site_selection.WINDOW_A + half_oo + 0.05
+                        site_cache[cid] = dict(
+                            mid=mid, extent=extent, points=pts,
+                            weights=samples.weights[idx], phi=scores[idx],
+                        )
+                    ranking, tied, record, _ = _rank_from_cache(site_cache, info, config, step, total_groups)
+        else:
+            LOG.info('Step %d/%d: incrementally updating COULOMB potential for %d remaining carboxyl groups',
+                     step, total_groups, len(info.candidates))
+            prev_cid, prev_ord, old_res_xyz, old_res_q, old_max_lj = prev_mut
+            site_cache.pop(prev_cid, None)
+            new_indices = list(info.residues[prev_ord - 1].atom_indices)
+            new_res_xyz = info.coordinates[new_indices]
+            new_res_q = info.charges_e[new_indices]
+            new_max_lj = float(np.max(info.lj_radii_A[new_indices]))
+            mut_pts = np.vstack([old_res_xyz, new_res_xyz])
+            mut_center = np.mean(mut_pts, axis=0)
+            mut_radius = float(np.max(np.linalg.norm(mut_pts - mut_center, axis=1)))
+            reach_mut = mut_radius + max(old_max_lj, new_max_lj) + config.probe_radius_A + site_selection.WINDOW_A
+            groups = _carboxyl_groups(info)
+            affected_groups, unaffected_cids = {}, []
+            for cid, tri in groups.items():
+                entry = site_cache.get(cid)
+                if (entry is None
+                        or cand_by_id[cid].residue_ordinal == prev_ord
+                        or float(np.linalg.norm(entry['mid'] - mut_center)) <= reach_mut + entry['extent']):
+                    affected_groups[cid] = tri
+                else:
+                    unaffected_cids.append(cid)
+            if affected_groups:
+                aff_samples = site_selection.sample_sites(
+                    info.coordinates, info.lj_radii_A, affected_groups, config.probe_radius_A,
+                    spacing_A=config.sampling_spacing_A, sphere_radius_A=config.sphere_radius_A,
+                )
+                aff_scores = np.zeros(len(aff_samples.points))
+                if len(aff_samples.points):
+                    aff_scores[~aff_samples.blocked] = screened_coulomb(
+                        info.coordinates, info.charges_e, aff_samples.points[~aff_samples.blocked],
+                        temperature_K=config.apbs.temperature_K,
+                        dielectric=config.apbs.solvent_dielectric,
+                        salt_M=config.apbs.salt_M,
+                    )
+                for cid, (_, o1, o2) in affected_groups.items():
+                    idx = aff_samples.indices[cid]
+                    pts = aff_samples.points[idx]
+                    mid = (info.coordinates[o1] + info.coordinates[o2]) * 0.5
+                    half_oo = max(
+                        float(np.linalg.norm(info.coordinates[o1] - mid)),
+                        float(np.linalg.norm(info.coordinates[o2] - mid)),
+                    )
+                    extent = config.sphere_radius_A + site_selection.WINDOW_A + half_oo + 0.05
+                    site_cache[cid] = dict(
+                        mid=mid, extent=extent, points=pts,
+                        weights=aff_samples.weights[idx], phi=aff_scores[idx],
+                    )
+            slices, pts_chunks, offset = [], [], 0
+            for cid in unaffected_cids:
+                pts = site_cache[cid]['points']
+                if len(pts):
+                    slices.append((cid, offset, offset + len(pts)))
+                    pts_chunks.append(pts)
+                    offset += len(pts)
+            if pts_chunks:
+                all_pts = np.concatenate(pts_chunks, axis=0)
+                delta = (
+                    screened_coulomb(
+                        new_res_xyz, new_res_q, all_pts,
+                        temperature_K=config.apbs.temperature_K,
+                        dielectric=config.apbs.solvent_dielectric,
+                        salt_M=config.apbs.salt_M,
+                    )
+                    - screened_coulomb(
+                        old_res_xyz, old_res_q, all_pts,
+                        temperature_K=config.apbs.temperature_K,
+                        dielectric=config.apbs.solvent_dielectric,
+                        salt_M=config.apbs.salt_M,
+                    )
+                )
+                for cid, a, b in slices:
+                    site_cache[cid]['phi'] = site_cache[cid]['phi'] + delta[a:b]
+            if groups and not any(len(site_cache[cid]['points']) for cid in groups):
+                ranking, tied, record, _ = _rank_sites(structure, info, step, total_groups, attempt, config)
+                site_cache = None
+            else:
+                ranking, tied, record, _ = _rank_from_cache(site_cache, info, config, step, total_groups)
         if not ranking:
             raise WorkflowError('No accessible unmodified carboxyl group remains')
-        _json(attempt / 'ranking.json', record)
-        candidate = {c.candidate_id: c for c in info.candidates}[ranking[0].candidate_id]
+        _json(attempt / 'ranking.json', record, compact=True)
+        candidate = cand_by_id[ranking[0].candidate_id]
         _, selection = _selection_record(info, step, candidate, ranking, tied, replayed=False)
         selections.append(selection)
         LOG.info('Plan step %d: %s (score %.6g kBT)', step, candidate.candidate_id, ranking[0].score_kBT)
-        structure, _, _ = _mutate(structure, info, candidate, require_validated_template(config.parameters_dir, candidate),
-                                  config, reference, relax=False)
+        if use_incremental:
+            res_idx = list(info.residues[candidate.residue_ordinal - 1].atom_indices)
+            prev_mut = (
+                candidate.candidate_id,
+                candidate.residue_ordinal,
+                info.coordinates[res_idx].copy(),
+                info.charges_e[res_idx].copy(),
+                float(np.max(info.lj_radii_A[res_idx])),
+            )
+        structure, _, _ = _mutate(
+            structure, info, candidate, require_validated_template(config.parameters_dir, candidate),
+            config, reference, relax=False, fast_plan=fast_plan,
+        )
     return selections
 
 
@@ -845,7 +1112,7 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
         ranking_record = dict(rule=site_selection.SITE_RULE, rows=[], unavailable=[],
                               followed=dict(site=target, source='site order file' if forced_site else 'plan'))
         selection = planned if forced_site is None else _selection_record(info, step, candidate, [], [], replayed=True)[1]
-    _json(attempt / 'ranking.json', ranking_record)
+    _json(attempt / 'ranking.json', ranking_record, compact=True)
     library = require_validated_template(config.parameters_dir, candidate)
     LOG.info('Step %d: %s -> %s (score %s kBT)', step, candidate.candidate_id,
              candidate.target_spec['name'], 'n/a' if selection['score_kBT'] is None else format(selection['score_kBT'], '.6g'))
@@ -864,20 +1131,12 @@ def _one_step(structure, info, step, total_groups, steps_root, config, reference
                                    field_artifacts={path.name: _sha(path) for path in (attempt / 'pb').iterdir() if path.is_file()}
                                                    if (attempt / 'pb').is_dir() else {},
                                    ranking_sha256=_sha(attempt / 'ranking.json'),
-                                   protein_charge_e=float(updated.charges_e.sum()),protonation=protonation,
+                                   protein_charge_e=float(updated.charges_e.sum()),
+                                   protonation=_checkpoint_protonation(protonation),
                                    parameters_dir=str(Path(config.parameters_dir).resolve()),force_field=config.force_field),
                               formats=config.formats if export else None,force_field=config.force_field,
                               audit_directory=attempt/'protonation')
     return final, system, checkpoint, marker
-
-
-def _write_site_order(root, committed):
-    """Rewrite SITE_ORDER.csv from the committed steps."""
-    path = Path(root) / 'SITE_ORDER.csv'
-    temporary = path.with_name('.SITE_ORDER.csv.tmp')
-    temporary.write_text(site_selection.render_site_order(
-        [committed[step][1]['selection'] for step in sorted(committed) if step]), encoding='utf-8')
-    temporary.replace(path)
 
 
 def _warn_if_not_reproducible(config, replay):
@@ -904,14 +1163,20 @@ def run(config: WorkflowConfig):
     root = Path(config.output_dir).resolve()
     new = not root.exists()
     if new:
-        structure, system = _initial_structure(config)
+        structure, system = _initial_structure(config, pdb_report=pdb_report)
         initial = inspect_structure(structure)
         modified = sum(len(residue.modified_groups) for residue in initial.residues)
         total = modified + len(initial.candidates)
         plan = stage_counts(total, config.percentages)
         if any(label != '0' and count < modified for label, count in plan):
             raise WorkflowError('A requested percentage is below the already modified input group count')
-        reference = _native_reference(initial)
+        zero_rounded = [label for label, count in plan if label != '0' and count == 0]
+        if zero_rounded:
+            LOG.warning(
+                'Requested percentage(s) %s round to 0 modified groups out of %d carboxyl sites',
+                ', '.join(f'{label}%' for label in zero_rounded), total,
+            )
+        reference = _native_reference(initial, config.restraint_atoms)
         root.mkdir(parents=True)
     with (root / '.run.lock').open('a') as lock:
         try:
@@ -932,23 +1197,23 @@ def run(config: WorkflowConfig):
             _json(root / 'RUN.json', signature)
             _json(root / 'REFERENCE.json', dict(positions=reference, total_groups=total,
                                                initial_modified_groups=modified, stages=plan,
-                                               site_plan=site_plan()))
+                                               site_plan=site_plan()), compact=True)
         from .residue_library import export_residue_library
         export_residue_library(config.parameters_dir,root/'residue_templates')
         if not (baseline/'STEP_COMPLETE.json').is_file():
             if not new:
-                structure,system=_initial_structure(config)
+                structure,system=_initial_structure(config, pdb_report=pdb_report)
                 initial=inspect_structure(structure)
                 modified=sum(len(r.modified_groups) for r in initial.residues)
                 total=modified+len(initial.candidates);plan=stage_counts(total,config.percentages)
-                reference=_native_reference(initial)
+                reference=_native_reference(initial, config.restraint_atoms)
                 expected=dict(positions=reference,total_groups=total,initial_modified_groups=modified,stages=plan)
                 if (root/'REFERENCE.json').exists():
                     # JSON turns tuple plan entries into lists; the site plan is kept as written.
                     stored={key:value for key,value in json.loads((root/'REFERENCE.json').read_text()).items() if key!='site_plan'}
                     if stored!=json.loads(json.dumps(expected)):
                         raise WorkflowError('Incomplete baseline source reference changed')
-                else:_json(root/'REFERENCE.json',dict(expected,site_plan=site_plan()))
+                else:_json(root/'REFERENCE.json',dict(expected,site_plan=site_plan()), compact=True)
             if baseline.exists():
                 if baseline.is_symlink() or not baseline.is_dir():raise WorkflowError('Unsafe incomplete baseline')
                 failed=_attempt_directory(internal/'partial_baselines',0)
@@ -965,7 +1230,8 @@ def run(config: WorkflowConfig):
             _save_checkpoint(structure, system, baseline, dict(step=0, modified_groups=modified,
                              reference_sha256=_sha(root / 'REFERENCE.json'),
                              template_hashes={name: _sha(Path(config.parameters_dir) / (name + '.lib')) for name in _used_templates(initial, config.parameters_dir)},
-                             protein_charge_e=float(initial.charges_e.sum()),protonation=protonation,
+                             protein_charge_e=float(initial.charges_e.sum()),
+                             protonation=_checkpoint_protonation(protonation),
                              baseline_minimization=baseline_minimum,force_field=config.force_field,
                              parameters_dir=str(Path(config.parameters_dir).resolve())),formats=config.formats,
                              force_field=config.force_field,audit_directory=baseline_audit,preflight=pdb_report)

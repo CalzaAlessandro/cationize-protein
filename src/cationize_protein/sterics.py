@@ -212,25 +212,67 @@ def choose_rotamer(
                             protected_atoms=protected, disulfide_bonds=disulfides)
     graph = _graph(bonds, len(xyz))
     moving = np.array(sorted({index for axis in axes for index in axis.moving_atoms}), dtype=int)
-    excluded = _exclusions(graph, moving)
-    threshold = scale * (radii[moving, None] + radii[None, :])
     for rotation in axes:
         if np.linalg.norm(xyz[rotation.tip] - xyz[rotation.base]) <= 1e-12:
             raise ValueError('A rotatable bond has a degenerate geometric axis')
-    initial = _score(xyz, moving, threshold, excluded)
-    beam = [(initial, (), xyz.copy())]
-    for rotation in axes:
-        candidates = []
-        for _, angles, old in beam:
-            for angle in (0, 60, 120, 180, 240, 300):
-                new = _rotate(old, rotation, angle)
-                candidates.append((_score(new, moving, threshold, excluded), angles + (angle,), new))
-        beam = sorted(candidates, key=lambda item: (_quantized(item[0]), item[1]))[:beam_width]
-    final, angles, result = min(beam, key=lambda item: (_quantized(item[0]), item[1]))
-    if _quantized(final) > _quantized(initial):
-        final, angles, result = initial, (0,) * len(axes), xyz.copy()
-    for i, j in bonds:
-        if not np.isclose(np.linalg.norm(result[i] - result[j]), np.linalg.norm(xyz[i] - xyz[j]), rtol=1e-10, atol=1e-8):
+    if len(axes) and len(moving) and len(xyz) > 256:
+        anchor = xyz[axes[0].base]
+        r_move = float(np.max(np.linalg.norm(xyz[moving] - anchor, axis=1)))
+        r_axes = 2.0 * sum(float(np.linalg.norm(xyz[ax.base] - anchor)) for ax in axes)
+        max_thresh = float(scale * (float(np.max(radii[moving])) + float(np.max(radii))))
+        cutoff = r_move + r_axes + max_thresh + 1.0
+        dists = np.linalg.norm(xyz - anchor, axis=1)
+        must_keep = set(moving.tolist()) | {ax.base for ax in axes} | {ax.tip for ax in axes}
+        local_mask = dists <= cutoff
+        for idx in must_keep:
+            local_mask[idx] = True
+        active = np.flatnonzero(local_mask)
+        remap = {int(old): new for new, old in enumerate(active)}
+        local_xyz = xyz[active]
+        local_radii = radii[active]
+        local_moving = np.array([remap[int(i)] for i in moving], dtype=int)
+        local_axes = tuple(
+            Rotation(remap[ax.base], remap[ax.tip], tuple(remap[int(i)] for i in ax.moving_atoms))
+            for ax in axes
+        )
+        full_excluded = _exclusions(graph, moving)
+        local_excluded = full_excluded[:, active]
+        local_threshold = scale * (local_radii[local_moving, None] + local_radii[None, :])
+        initial = _score(local_xyz, local_moving, local_threshold, local_excluded)
+        beam = [(initial, (), local_xyz.copy())]
+        for rotation in local_axes:
+            candidates = []
+            for _, angles, old in beam:
+                for angle in (0, 60, 120, 180, 240, 300):
+                    new = _rotate(old, rotation, angle)
+                    candidates.append((_score(new, local_moving, local_threshold, local_excluded), angles + (angle,), new))
+            beam = sorted(candidates, key=lambda item: (_quantized(item[0]), item[1]))[:beam_width]
+        final, angles, best_local = min(beam, key=lambda item: (_quantized(item[0]), item[1]))
+        result = xyz.copy()
+        if _quantized(final) > _quantized(initial):
+            final, angles = initial, (0,) * len(axes)
+        else:
+            result[active] = best_local
+    else:
+        excluded = _exclusions(graph, moving)
+        threshold = scale * (radii[moving, None] + radii[None, :])
+        initial = _score(xyz, moving, threshold, excluded)
+        beam = [(initial, (), xyz.copy())]
+        for rotation in axes:
+            candidates = []
+            for _, angles, old in beam:
+                for angle in (0, 60, 120, 180, 240, 300):
+                    new = _rotate(old, rotation, angle)
+                    candidates.append((_score(new, moving, threshold, excluded), angles + (angle,), new))
+            beam = sorted(candidates, key=lambda item: (_quantized(item[0]), item[1]))[:beam_width]
+        final, angles, result = min(beam, key=lambda item: (_quantized(item[0]), item[1]))
+        if _quantized(final) > _quantized(initial):
+            final, angles, result = initial, (0,) * len(axes), xyz.copy()
+    if bonds:
+        edges = np.asarray(bonds, dtype=int)
+        d_new = np.linalg.norm(result[edges[:, 0]] - result[edges[:, 1]], axis=1)
+        d_old = np.linalg.norm(xyz[edges[:, 0]] - xyz[edges[:, 1]], axis=1)
+        if not np.allclose(d_new, d_old, rtol=1e-10, atol=1e-8):
             raise RuntimeError('A rotation changed a covalent bond length')
     fixed = set(protected) | {index for pair in disulfides for index in pair}
     if fixed and not np.array_equal(result[sorted(fixed)], xyz[sorted(fixed)]):

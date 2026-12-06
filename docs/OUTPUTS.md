@@ -49,9 +49,17 @@ completion and hashes; normal operation does not require editing them.
 ## Protein-only use
 
 Every percentage contains a PDB with hydrogens and the actual modified residue
-names. The export PDB uses the same atom order as the numerical topology files.
+names. Both `protein.pdb` and `exports/protein.pdb` are emitted by the same
+writer, preserve original crystal chain IDs, residue numbers, and insertion codes
+whenever representable without `(chain, number, insertion_code)` collisions
+(falling back cleanly to sequential numbering with blank insertion codes
+otherwise), and match the atom order of the numerical topology files.
 PDB and ordinary GRO coordinates have finite decimal precision; `state.json`
-and the numeric parameter bundle retain full precision.
+and the compact numeric parameter bundle retain full double precision.
+Checkpoints write compact JSON, collapse duplicate Amber dihedral types in
+`system.parm7`, deduplicate PROPKA `mapping.json` (reusing the standard PROPKA
+control at 0 introduced amines), and hardlink verified artifacts between
+`internal/` and each published stage directory when on the same filesystem.
 
 Amber uses `system.parm7` and `system.rst7`; no original leaprc is needed to
 read them. OpenMM uses `system.xml` with the supplied coordinates. GROMACS uses
@@ -104,11 +112,12 @@ the per-system OFF export. Format conversion never refits their charge sets.
 
 ## Settings and intermediate steps
 
-`run.toml` at the root of the series holds the resolved settings in readable
-form; `cationize-protein run --config series/run.toml` resumes the same run.
-Intermediate substitutions under `internal/steps/` keep their structures and
-audits. Parameter exports are written only for steps that match a requested
-percentage unless `--export-every-step` is set.
+`run.toml` at the root of the series holds the resolved settings using portable
+relative paths when nearby; `cationize-protein run --config series/run.toml`
+resumes the same run (and explicit CLI flags such as `--no-relaxed-ranking`
+override saved values). Intermediate substitutions under `internal/steps/` keep
+their structures and audits. Parameter exports are written only for steps that
+match a requested percentage unless `--export-every-step` is set.
 
 ## Site order
 

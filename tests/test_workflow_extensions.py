@@ -32,7 +32,7 @@ class ExtensionTests(unittest.TestCase):
             (checkpoint/'protein.pdb').write_text('coordinates')
             record=dict(protein_charge_e=0.,artifacts={'protein.pdb':hashlib.sha256(b'coordinates').hexdigest()})
             (checkpoint/'STEP_COMPLETE.json').write_text(json.dumps(record))
-            with patch('cationize_protein.workflow.shutil.copy2',side_effect=OSError('interrupted copy')):
+            with patch('cationize_protein.workflow._copy_artifact',side_effect=OSError('interrupted copy')):
                 with self.assertRaises(OSError):_export_stage(root,'25',checkpoint,{'step':1})
             self.assertFalse((root/'25').exists())
             _export_stage(root,'25',checkpoint,{'step':1})

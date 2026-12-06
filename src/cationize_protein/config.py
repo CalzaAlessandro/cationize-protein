@@ -6,7 +6,11 @@ resolved against the folder that holds the file.
 """
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
+import itertools
 import json
+import math
+import os
 from pathlib import Path
 import tomllib
 
@@ -24,7 +28,7 @@ FIELDS = (
     ('chemistry', 'force_field', 'force_field', 'str', 'ff14SB, ff19SB, ff99SBildn'),
     ('chemistry', 'protonation', 'protonation', 'str', 'propka or fixed'),
     ('chemistry', 'ph', 'ph', 'float', 'PROPKA pH'),
-    ('electrostatics', 'solver', 'solver', 'str', 'coulomb, apbs, pbsa'),
+    ('electrostatics', 'solver', 'solver', 'str', 'coulomb (built-in), apbs, pbsa'),
     ('electrostatics', 'temperature_K', 'temperature', 'float', 'Kelvin'),
     ('electrostatics', 'solvent_dielectric', 'solvent_dielectric', 'float', ''),
     ('electrostatics', 'salt_M', 'salt', 'float', 'Monovalent salt, mol/L'),
@@ -39,9 +43,10 @@ FIELDS = (
     ('electrostatics.pb', 'pbsa', 'pbsa', 'executable', 'Path or name of pbsa'),
     ('minimization', 'engine', 'engine', 'str', 'openmm, amber, sander, pmemd'),
     ('minimization', 'engine_executable', 'engine_executable', 'executable', 'Serial sander or pmemd'),
-    ('minimization', 'platform', 'platform', 'str', 'CPU, auto, CUDA, OpenCL, Reference'),
-    ('minimization', 'threads', 'threads', 'int', 'OpenMM CPU threads'),
-    ('minimization', 'restraint_kcal_mol_A2', 'restraint', 'float', 'Backbone and disulfide restraint'),
+    ('minimization', 'platform', 'platform', 'str', 'auto, CPU, CUDA, OpenCL, Reference'),
+    ('minimization', 'threads', 'threads', 'threads', 'OpenMM CPU threads ("auto" or positive int)'),
+    ('minimization', 'restraint_atoms', 'restraint_atoms', 'str', 'backbone (MD default) or heavy (crystal/docking)'),
+    ('minimization', 'restraint_kcal_mol_A2', 'restraint', 'float', 'Restraint force constant in kcal/(mol Å²)'),
     ('minimization', 'tolerance_kcal_mol_A', 'tolerance', 'float', 'RMS force target'),
     ('minimization', 'max_iterations', 'max_iterations', 'int', ''),
     ('sterics', 'beam_width', 'beam_width', 'int', 'Rotamer search width'),
@@ -56,20 +61,39 @@ def _convert(value, kind, label, base):
         return value
     if kind == 'int' and isinstance(value, int) and not isinstance(value, bool):
         return value
+    if kind == 'threads':
+        if value == 'auto' or (isinstance(value, int) and not isinstance(value, bool) and value >= 1):
+            return value
+        raise ValueError(f'Configuration key {label} has the wrong type (expected {kind})')
     if kind == 'float' and number:
         return float(value)
     if kind == 'str' and isinstance(value, str):
         return value
     if kind == 'strings' and isinstance(value, list) and value and all(isinstance(v, str) for v in value):
         return value
-    if kind == 'numbers' and isinstance(value, list) and value and all(
-            isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
-        return [str(v) for v in value]
+    if kind == 'numbers' and isinstance(value, list) and value:
+        parsed = []
+        for item in value:
+            if isinstance(item, bool):
+                raise ValueError(f'Configuration key {label} has the wrong type (expected {kind})')
+            if isinstance(item, (int, float)) and math.isfinite(item):
+                parsed.append(str(item))
+            elif isinstance(item, str) and item.strip():
+                try:
+                    decimal = Decimal(item.strip())
+                except InvalidOperation as exc:
+                    raise ValueError(f'Configuration key {label} has the wrong type (expected {kind})') from exc
+                if not decimal.is_finite():
+                    raise ValueError(f'Configuration key {label} has the wrong type (expected {kind})')
+                parsed.append(item.strip())
+            else:
+                raise ValueError(f'Configuration key {label} has the wrong type (expected {kind})')
+        return parsed
     if kind in {'path', 'executable'} and isinstance(value, str) and value:
         if kind == 'executable' and Path(value).name == value:
             return value
         path = Path(value).expanduser()
-        path = path if path.is_absolute() else base / path
+        path = path if path.is_absolute() else (base / path).resolve()
         return path if kind == 'path' else str(path)
     raise ValueError(f'Configuration key {label} has the wrong type (expected {kind})')
 
@@ -110,6 +134,8 @@ def load_config(path, choices):
 def _literal(value, kind):
     if kind == 'bool':
         return 'true' if value else 'false'
+    if kind == 'threads':
+        return repr(value) if isinstance(value, int) and not isinstance(value, bool) else json.dumps(str(value))
     if kind in {'int', 'float'}:
         return repr(value)
     if kind == 'numbers':
@@ -119,7 +145,21 @@ def _literal(value, kind):
     return json.dumps(str(value), ensure_ascii=False)
 
 
-def render_config(values, title='cationize-protein run settings'):
+def _portable_path(value, base_dir):
+    resolved = Path(value).resolve()
+    if base_dir is None:
+        return resolved
+    try:
+        rel = os.path.relpath(resolved, Path(base_dir).resolve())
+    except ValueError:
+        return resolved
+    rel_path = Path(rel)
+    if not rel_path.is_absolute() and sum(1 for _ in itertools.takewhile(lambda part: part == '..', rel_path.parts)) <= 2:
+        return rel_path.as_posix()
+    return resolved
+
+
+def render_config(values, title='cationize-protein run settings', *, base_dir=None):
     """Return annotated TOML; unset keys are written as comments."""
     lines = [f'# {title}', '# Use with: cationize-protein run --config FILE',
              '# Command-line flags override this file.']
@@ -134,7 +174,7 @@ def render_config(values, title='cationize-protein run settings'):
             lines.append(f'# {key} ={note}')
         else:
             if kind == 'path':
-                value = Path(value).resolve()
+                value = _portable_path(value, base_dir)
             lines.append(f'{key} = {_literal(value, kind)}{note}')
     return '\n'.join(lines) + '\n'
 

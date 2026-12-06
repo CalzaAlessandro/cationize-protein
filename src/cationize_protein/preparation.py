@@ -160,16 +160,27 @@ def prepare_pdb(source, output, *, pH=7.4, protonation='propka', uniprot_record=
                          ' '.join(i['message'] for i in after['issues'] if i['severity'] == 'error'))
     if source.read_bytes() != raw:
         raise ValueError('The source PDB changed during preparation; retry from a stable input')
+    unlabelled_his = [r for r in after['residues'] if r['residue_name'] == 'HIS']
+    his_note = (
+        'Initial histidine charge states were assigned with PROPKA; neutral tautomers use supplied evidence or OpenMM H-bond geometry.'
+        if histidines else
+        f'Protonation mode is fixed; {len(unlabelled_his)} unlabelled HIS residue(s) retained verbatim (assign HID/HIE/HIP or run with --protonation propka before cationize-protein run).'
+        if unlabelled_his else
+        'No histidine H changes; protonation state labels retained verbatim.'
+        if protonation == 'fixed' else
+        'No histidine H changes. The cationization workflow adds H and checks protonation with PROPKA.'
+    )
     log = ['PDB preparation: PASS', f'PDBFixer: {importlib.metadata.version("pdbfixer")}',
            f'Source SHA256: {before["source_sha256"]}',
            f'Residues: {before["residue_count"]}; added heavy atoms: {len(added_atoms)}',
            'Supplied heavy-atom coordinates and residue identifiers are preserved.',
            'Missing loops/residues, alternate conformers and nonstandard chemistry are not rebuilt.',
-           ('Initial histidine charge states were assigned with PROPKA; neutral tautomers use supplied evidence or OpenMM H-bond geometry.'
-            if histidines else 'No histidine H changes. The cationization workflow adds H and checks protonation with PROPKA.'),
+           his_note,
            'Other native side-chain and terminal states remain supplied; the workflow checks them after minimization.',
            'Coordinate/SEQRES checks do not establish completeness against an external reference sequence.',
            'Added atoms require the subsequent force-field minimization before structural interpretation.']
+    if unlabelled_his and protonation == 'fixed':
+        log.append(f'WARNING: {len(unlabelled_his)} unlabelled HIS residue(s) retained under --protonation fixed; assign HID/HIE/HIP before cationize-protein run.')
     log += [f'ADDED: {a["chain_id"] or "(blank)"}:{a["residue_id"]} '
             f'{a["residue_name"]} {a["atom_name"]}' for a in added_atoms]
     if disulfides is not None:

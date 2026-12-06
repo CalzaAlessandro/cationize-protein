@@ -26,7 +26,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    pdb_path = Path("examples/pdb_checks/reference_peptide.pdb").resolve()
+    pdb_path = Path(__file__).resolve().parents[2] / 'examples' / 'pdb_checks' / 'reference_peptide.pdb'
     output_dir = args.output_dir.resolve()
 
     if not pdb_path.exists():

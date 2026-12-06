@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
+import os
 from pathlib import Path
+import shutil
 
 from .preflight import check_pdb
+
+LOG = logging.getLogger(__name__)
 
 
 def _remove_connectivity_atoms(line, deleted):
@@ -29,7 +34,7 @@ def assign_histidines(pdb_path, output_dir, *, pH=7.4):
     from .resources import default_parameters
     from .workflow import _pdb_structure
     from .native_states import apply_native_states
-    from .protonation import calculate
+    from .protonation import ProtonationError, calculate
 
     pdb_path,output_dir=Path(pdb_path),Path(output_dir)
     report=check_pdb(pdb_path)
@@ -54,7 +59,31 @@ def assign_histidines(pdb_path, output_dir, *, pH=7.4):
     output_dir.mkdir(parents=True,exist_ok=False)
     model=output_dir/'neutral_model.pdb';model.write_text(''.join(neutral))
     structure,_=_pdb_structure(model,default_parameters(),pH=7.4,allow_automatic_histidines=True)
-    prediction=calculate(structure,output_dir/'audit',pH=pH)
+    audit_dir = output_dir / 'audit'
+    try:
+        prediction=calculate(structure,audit_dir,pH=pH)
+    except ProtonationError as exc:
+        from .minimization import fastest_platform, minimize
+
+        LOG.warning(
+            'Initial crystal heavy-atom contacts caused PROPKA graph mismatch (%s); '
+            'estimating histidine pKa on a temporary lightly relaxed copy while preserving crystal coordinates.',
+            exc,
+        )
+        if audit_dir.exists():
+            shutil.move(str(audit_dir), str(output_dir / 'audit_initial_failed'))
+        plat = fastest_platform()
+        threads = min(8, os.cpu_count() or 1) if plat == 'CPU' else 1
+        relaxed, _ = minimize(
+            structure,
+            default_parameters(),
+            platform=plat,
+            threads=threads,
+            restraint_kcal_A2=10.0,
+            tolerance_kcal_A=0.5,
+            max_iterations=500,
+        )
+        prediction = calculate(relaxed, audit_dir, pH=pH)
     rows=[];targets={}
     for residue in histidines:
         ordinal=residue['ordinal']

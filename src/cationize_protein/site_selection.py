@@ -58,7 +58,7 @@ def _positive(value, name):
 
 
 def sample_sites(coordinates, lj_radii_A, groups, probe_radius_A, *, spacing_A=1.0,
-                 sphere_radius_A=5.0, window_A=WINDOW_A):
+                 sphere_radius_A=5.0, window_A=WINDOW_A, tree=None):
     """Sample every group on a lattice fixed to its own frame.
 
     ``groups`` maps an identifier to ``(carbon, oxygen1, oxygen2)`` atom indices. The
@@ -73,16 +73,22 @@ def sample_sites(coordinates, lj_radii_A, groups, probe_radius_A, *, spacing_A=1
     for value, name in ((spacing_A, 'spacing'), (sphere_radius_A, 'sphere radius'), (window_A, 'window')):
         _positive(value, name)
     contact = radii + probe_radius_A
-    tree = cKDTree(xyz)
+    tree = cKDTree(xyz) if tree is None else tree
     reach = float(contact.max()) + window_A if len(contact) else window_A
     pieces, weights, indices, offset = [], [], {}, 0
     for candidate_id, (carbon, first, second) in groups.items():
         mid = (xyz[first] + xyz[second]) / 2
         axis = mid - xyz[carbon]
-        axis /= np.linalg.norm(axis)
+        axis_norm = float(np.linalg.norm(axis))
+        if not math.isfinite(axis_norm) or axis_norm <= 1e-12:
+            raise ValueError(f'Degenerate carboxyl geometry for {candidate_id}')
+        axis = axis / axis_norm
         side = xyz[first] - xyz[second]
-        side -= axis * (side @ axis)
-        side /= np.linalg.norm(side)
+        side = side - axis * (side @ axis)
+        side_norm = float(np.linalg.norm(side))
+        if not math.isfinite(side_norm) or side_norm <= 1e-12:
+            raise ValueError(f'Degenerate carboxyl geometry for {candidate_id}')
+        side = side / side_norm
         frame = np.array([axis, side, np.cross(axis, side)])
         extent = sphere_radius_A + window_A + max(np.linalg.norm(xyz[first] - mid), np.linalg.norm(xyz[second] - mid))
         n = int(math.ceil(extent / spacing_A))

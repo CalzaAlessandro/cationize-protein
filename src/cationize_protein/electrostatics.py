@@ -135,7 +135,7 @@ def read_dx(path: str | Path, *, max_items: int = 40_000_000) -> DXGrid:
     if not isinstance(max_items, int) or max_items < 1:
         raise ValueError('max_items must be a positive integer')
     counts, origin, deltas, items = None, None, [], None
-    values = []
+    values = None
     with Path(path).open() as handle:
         for raw in handle:
             line = raw.split('#', 1)[0].strip()
@@ -165,20 +165,28 @@ def read_dx(path: str | Path, *, max_items: int = 40_000_000) -> DXGrid:
                 items = int(match.group(1))
                 if counts is None or items != counts[0] * counts[1] * counts[2] or items > max_items:
                     raise ValueError('DX item count differs from grid dimensions')
-                pending = match.group(2).split()
-                try:
-                    values.extend(float(value) for value in pending)
-                    while len(values) < items:
-                        data_line = next(handle).split('#', 1)[0]
-                        values.extend(float(value) for value in data_line.split())
-                except (ValueError, StopIteration) as exc:
-                    raise ValueError('Truncated or invalid DX values') from exc
+                data_chunks = [match.group(2).strip()] if match.group(2).strip() else []
+                for raw_data_line in handle:
+                    data_line = raw_data_line.split('#', 1)[0].strip()
+                    if not data_line:
+                        continue
+                    if data_line.startswith(('attribute', 'object')):
+                        break
+                    data_chunks.append(data_line)
+                joined = ' '.join(data_chunks)
+                if not joined or not re.fullmatch(r'[\s0-9eE+\-\.]+', joined):
+                    raise ValueError('Truncated or invalid DX values')
+                values = np.fromstring(joined, dtype=float, sep=' ')
                 if len(values) != items:
-                    raise ValueError('DX contains excess values')
+                    raise ValueError('DX item count differs from expected values')
+                try:
+                    float(joined.rsplit(None, 1)[-1])
+                except ValueError as exc:
+                    raise ValueError('Invalid trailing DX value') from exc
                 break
-    if counts is None or origin is None or len(deltas) != 3 or items is None:
+    if counts is None or origin is None or len(deltas) != 3 or items is None or values is None:
         raise ValueError('Incomplete DX header')
-    return DXGrid(np.asarray(values).reshape(counts), origin, np.asarray(deltas))
+    return DXGrid(np.asarray(values, dtype=float).reshape(counts), origin, np.asarray(deltas))
 
 
 def _sha_array(array) -> str:
