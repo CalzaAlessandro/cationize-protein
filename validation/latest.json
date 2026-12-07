@@ -1096,7 +1096,6 @@
       "accelerate": "1.15.0",
       "gpu": "NVIDIA L40S",
       "dtype": "float32",
-      "slurm_job": "1268030",
       "elapsed_s": 17,
       "residues": 30,
       "full_CLI_passed": true,

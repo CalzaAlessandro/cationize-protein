@@ -548,25 +548,6 @@
       }
     }
   },
-  "vmd_log": ".development/hsa_workflow/final_vmd.log",
-  "reproducibility_scripts": [
-    ".development/prepare_hsa_workflow.py",
-    ".development/prepare_dark_hsa.py",
-    ".development/render_hsa_workflow.py",
-    ".development/recover_hsa_rgba.py",
-    ".development/compose_hsa_workflow.py",
-    ".development/compose_hsa_cycle.py",
-    ".development/collect_cycle_series.py",
-    ".development/prepare_cycle_percentage_data.py",
-    ".development/render_cycle_percentage_images.py",
-    ".development/straighten_hsa_views.py",
-    ".development/render_refined_potentials.py",
-    ".development/refresh_refined_visual_metadata.py",
-    ".development/render_vivid_potentials.py",
-    ".development/draw_propka_assignment.py",
-    ".development/render_polished_potentials.py"
-  ],
-  "qa_previews": ".development/hsa_cycle; actual GIF pages and enlarged source pages",
   "visual_qa": "Arrow clearances, symmetric amidation cells and schematic histidine titration page checked in both themes; 32 s loop; unchanged real HSA fields",
   "banner_rendering": "Transparent SVG: a continuous abstract folded chain repeated over three cationization stages, without an outer envelope; compact chemical scheme below; no real structure or field data",
   "workflow_text_sizes_px": {
