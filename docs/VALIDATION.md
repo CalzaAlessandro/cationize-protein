@@ -1,5 +1,33 @@
 # Implementation validation
 
+## Release 1.0.0 verification - 7 December 2026
+
+The full `303`-test suite passed on macOS arm64 (Python `3.12.1`, OpenMM `8.6.1`)
+and Linux x86_64 (`openmm 8.6.1`, `openmm-cuda-12`, AmberTools 25). End-to-end
+verification for release `1.0.0` covered:
+
+- **HSA reference series (`examples/HSA`, `1n5u_native_ready.pdb`):** regenerated
+  with `cationize-protein 1.0.0` (`openmm`, `coulomb`, `ff14SB`, `propka` at pH `7.4`,
+  `--restraint-atoms backbone`, planned order). All `99` carboxyl sites completed
+  (`25, 50, 74, 99` modified residues at `25%, 50%, 75%, 100%`), preserving all
+  `17` `CYX` disulfides, `1:1` topology/PDB atom identity, cumulative site inclusion,
+  coordinate rounding `≤ 0.0005 Å`, and net topology charges of `−14, +36, +86, +134, +183 e`
+  (with His67 shifting from `HIP` to `HIE` between steps `91` and `92`, and buried
+  sites ranked via the fallback at steps `96–99`).
+- **OpenMM `GBn2` sulfur convergence fix:** reproduced and fixed an `L-BFGS` stall
+  across `CPU`, `CUDA`, and `OpenCL` caused by vector-norm vs component-RMS tolerance
+  (`1/√3`) and `GBn2` sulfur screening discontinuities (`S_S < 0` on `Cys`/`Met`),
+  verified with a full unseen-protein sweep across all CLI subcommands and `run` flag
+  groups on bovine RNase A (`1KF5`, `124` residues, `4` disulfides, `11` sites).
+- **NVIDIA L40S `CUDA` and AmberTools execution:** verified fresh GitHub
+  `cationize-protein[cuda]` installation and `7` CUDA/Amber benchmarks including
+  `1KF5` (`51.3 s` full 3-format run; `31.1 s` with `ff19SB` and `--restraint-atoms heavy`;
+  `19.4 s` with `pbsa`), `1N5U` (`42.0 s` 1-step; `119.2 s` 10-step planned), and `1IGT` (`96.7 s`).
+- **Crystal fidelity:** verified `--restraint-atoms heavy` heavy-atom RMSDs of `0.04 Å`
+  (`1N5U` vs `0.32 Å` with `backbone`) and `0.07 Å` (`1KF5` vs `0.37 Å`), chain/numbering
+  and insertion-code preservation on `1IGT` (`16/16` insertion codes), and `0.0 Å`
+  heavy-atom drift in `prepare` PROPKA recovery (`1A3N`).
+
 ## Maintenance changes - 5 December 2026
 
 The test suite (286 tests) and the bundled quickstart passed with Python 3.11,
@@ -89,7 +117,7 @@ structures of 46 to 2,051 residues. Gaussian/RESP development, the Conda route
 and production molecular dynamics were not exercised. Nonlinear PBSA on lysozyme
 did not finish within the one-hour solver limit and remains unqualified.
 
-With the licensed Amber 24/AmberTools 25 installation on the cluster, serial
+With a licensed Amber 24/AmberTools 25 installation on Linux, serial
 `sander` and `pmemd` read the exports of HSA at 100% (27,453 dihedral types) and
 of the α-hemolysin heptamer (85,064). Their vacuum energies agreed with each
 other and differed from OpenMM by −26.6 and +9.8 kJ/mol, about 4 × 10⁻⁵ of the
@@ -269,12 +297,12 @@ Optional modeling software can be discovered in another Python on PATH,
 including Homebrew's Python 3.15, without changing the main Python 3.12
 runtime. Explicit interpreter overrides remain authoritative.
 
-The isolated cluster environment contains PyTorch 2.11.0+cu128, Transformers
+An isolated Linux CUDA environment with PyTorch 2.11.0+cu128, Transformers
 5.20.1 and Accelerate 1.15.0, with the public ESMFold2-Fast checkpoint revision
 `45fe8656f5b3ef493c17fcf9abe9a2968902e712`. A first CUDA run failed because
 bfloat16 model weights conflicted with float32 LayerNorm activations. The
 adapter now uses float32, covered by a regression test. The second real CLI
-run completed on an NVIDIA L40S (Slurm 1268030, 17 seconds) and produced a
+run completed on an NVIDIA L40S (17 seconds) and produced a
 30-residue native HSA-fragment candidate that passed the sequence/geometry
 checks and included per-residue confidence.
 

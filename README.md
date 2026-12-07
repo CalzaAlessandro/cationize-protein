@@ -7,7 +7,7 @@ force-field topologies for Amber, OpenMM, and GROMACS.
   <a href="https://doi.org/10.5281/zenodo.24119586"><img src="https://img.shields.io/badge/Archive-10.5281%2Fzenodo.24119586-2457A7?style=flat" alt="Archive DOI: 10.5281/zenodo.24119586"></a>
   <a href="https://github.com/CalzaAlessandro/cationize-protein/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/CalzaAlessandro/cationize-protein/tests.yml?branch=main&amp;style=flat&amp;label=Tests" alt="Software tests"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-58616B?style=flat" alt="Python: 3.11 to 3.14"></a>
-  <img src="https://img.shields.io/badge/Status-Active%20development-9A6700?style=flat" alt="Status: active development">
+  <a href="https://github.com/CalzaAlessandro/cationize-protein/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-2E7D32?style=flat" alt="Release: v1.0.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-607D8B?style=flat" alt="License: Apache-2.0"></a>
 </p>
 
@@ -28,13 +28,9 @@ force-field topologies for Amber, OpenMM, and GROMACS.
 - [Built-in vs external solvers](#built-in-vs-external-solvers)
 - [Speed and size](#speed-and-size)
 - [Outputs](#outputs)
-- [Limits to know before using results](#limits-to-know-before-using-results)
+- [Reproducibility and ranking order](#reproducibility-and-ranking-order)
 - [Documentation](#documentation)
 - [Citation](#citation)
-
-> [!NOTE]
-> Parameters, charges, and topologies are preliminary. Read the
-> [validation notes](docs/VALIDATION.md) before using them in production simulations.
 
 <a id="methods-and-validation"></a>
 <a id="how-it-works"></a>
@@ -211,12 +207,72 @@ cationize-protein run --pdb prepared/protein.pdb --output docking_receptors \
 
 ## Settings and configuration file
 
-| Group | Key flags | Default |
+### Core `cationize-protein run` flags
+
+| Flag | What it does | Options |
 |---|---|---|
-| Inputs & outputs | `--pdb` / `--topology` + `--coordinates`, `--output`, `--percentages`, `--formats` | `--percentages 25 50 75 100`, `--formats amber` |
-| Core settings | `--force-field`, `--protonation`, `--ph`, `--solver`, `--engine`, `--restraint-atoms` | `ff14SB`, `propka`, `7.4`, `coulomb`, `openmm`, `backbone` |
-| Execution & speed | `--platform`, `--threads`, `--relaxed-ranking` / `--no-relaxed-ranking`, `--site-order`, `--export-every-step` | `--platform auto`, `--threads auto` (up to 8 CPU threads) |
-| Advanced physics | `--probe-radius`, `--sampling-spacing`, `--sphere-radius`, `--restraint`, `--tolerance`, `--apbs`, `--pbsa` | `1.369 Å`, `1.0 Å`, `5.0 Å`, `10 kcal/(mol Å²)`, `0.1 kcal/(mol Å)` |
+| `--pdb` | Input native protein PDB (complete heavy atoms) | Path to `.pdb` (required unless `--topology`) |
+| `--topology` | Start from an existing protein-only topology | Path to `.parm7`, `.prmtop`, `.top`, `.psf`, or `.xml` (requires `--coordinates`) |
+| `--coordinates` | Coordinates paired with `--topology` | Path to `.rst7`, `.inpcrd`, `.gro`, `.crd`, `.pdb`, or `state.json` |
+| `--output` | New run folder or verified run folder to resume | Output directory path (required unless set in `--config`) |
+| `--percentages` | Cumulative modification levels to export (`0%` always saved) | Space-separated integers `0`–`100` (`25 50 75 100` default) |
+| `--formats` | Force-field export formats (`protein.pdb` + OpenMM XML/JSON always kept) | `amber` (default), `openmm`, `gromacs` (one or more) |
+| `--parameters` | Residue library directory for modified states | Bundled library (default) or path to custom OFF parameter directory |
+| `--force-field` | Protein force field used for parameters and exports | `ff14SB` (default), `ff19SB` (with CMAP), `ff99SBildn` |
+| `--protonation` | Native titratable group protonation handling at each step | `propka` (default, re-check with PROPKA), `fixed` (keep input states) |
+| `--ph` | Target pH for PROPKA checks (introduced amines stay `+1`) | Float `0.0`–`14.0` (`7.4` default) |
+| `--solver` | Electrostatic potential solver for site ranking | `coulomb` (default, built-in analytical), `apbs`, `pbsa` |
+| `--engine` | Energy minimization engine | `openmm` (default), `amber`, `sander`, `pmemd` |
+| `--restraint-atoms` | Native atoms restrained during minimization | `backbone` (default, `N/CA/C/O` + disulfides), `heavy` (all unmodified crystal heavy atoms) |
+| `--platform` | OpenMM hardware platform | `auto` (default, `CUDA` → `OpenCL` → `CPU`), `CUDA`, `OpenCL`, `CPU`, `Reference` |
+| `--threads` | OpenMM CPU thread count | `auto` (default, up to `8` on `CPU`, `1` with GPU) or positive integer |
+| `--relaxed-ranking` / `--no-relaxed-ranking` | Re-rank remaining carboxylates after each minimization instead of planning once on the input structure | `--no-relaxed-ranking` (default, planned), `--relaxed-ranking` |
+| `--site-order` | Replay an exact modification order instead of ranking | Off (default) or path to an earlier `SITE_ORDER.csv` |
+| `--export-every-step` / `--no-export-every-step` | Export and validate topologies at every substitution step | `--no-export-every-step` (default, `--percentages` only), `--export-every-step` |
+| `--verbose` | Print debug-level diagnostic logs | Off (default) or `--verbose` |
+| `--config` | Load settings from a TOML file (CLI flags override file values) | Path to `.toml` file |
+| `--init-config` | Write an annotated TOML configuration template and exit | New `.toml` path |
+| `--write-config` | Save resolved run settings to a TOML file (`OUTPUT/run.toml` is always saved) | New `.toml` path |
+
+<details>
+<summary><b>Advanced physics, solver, and minimizer flags (<code>cationize-protein run</code>)</b></summary>
+
+| Flag | What it does | Options |
+|---|---|---|
+| `--probe-radius` | Cationic probe Lennard-Jones half-`Rmin` for accessible sampling | Positive float in Å (`1.369` default) |
+| `--sampling-spacing` | Lattice spacing inside sampling spheres (alias `--grid-spacing`) | Positive float in Å (`1.0` default) |
+| `--sphere-radius` | Sampling sphere radius around carboxyl oxygens | Positive float in Å (`5.0` default) |
+| `--temperature` | Electrostatic temperature for Debye screening and Boltzmann weights | Positive float in K (`298.0` default) |
+| `--solvent-dielectric` | Relative permittivity of bulk solvent | Positive float (`78.5` default) |
+| `--salt` | Monovalent ionic strength for electrostatic screening | Non-negative float in M (`0.15` default) |
+| `--solute-dielectric` | Interior protein dielectric for `apbs` / `pbsa` | Positive float (`2.0` default) |
+| `--pb-ion-radius` | Stern electrolyte exclusion radius for `apbs` / `pbsa` | Non-negative float in Å (`2.0` default) |
+| `--pb-spacing` | Maximum fine-grid spacing for `apbs` / `pbsa` | Positive float in Å (`0.75` default) |
+| `--apbs` | Explicit APBS binary path or command name | Auto-detected (default) or executable path/name |
+| `--pbsa` | Explicit Amber PBSA binary path or command name | Auto-detected (default) or executable path/name |
+| `--pbsa-nonlinear` / `--no-pbsa-nonlinear` | Solve nonlinear PB in `pbsa` instead of linear ICCG | `--no-pbsa-nonlinear` (default, linear), `--pbsa-nonlinear` |
+| `--keep-maps` / `--no-keep-maps` | Keep per-step APBS/PBSA `.dx` electrostatic grids | `--no-keep-maps` (default), `--keep-maps` |
+| `--engine-executable` | Explicit serial `sander` or `pmemd` executable path | Auto-detected (default) or executable path/name |
+| `--restraint` | Harmonic positional restraint force constant on selected native atoms | Non-negative float in kcal/(mol Å²) (`10.0` default) |
+| `--tolerance` | Vector-norm RMS force convergence target (scaled by `1/√3` for OpenMM) | Positive float in kcal/(mol Å) (`0.1` default) |
+| `--max-iterations` | Maximum minimizer steps per modification | Positive integer (`20000` default) |
+| `--beam-width` | Steric rotamer search beam width per substitution | Positive integer (`8` default) |
+
+</details>
+
+<details>
+<summary><b>Subcommands: <code>fetch</code>, <code>check</code>, <code>prepare</code>, <code>model</code>, <code>doctor</code>, and <code>parameterize</code></b></summary>
+
+| Command | Key flags | What it does | Options |
+|---|---|---|---|
+| `fetch` | `--pdb`, `--uniprot`, `--output` | Download deposited PDB and/or UniProt JSON, FASTA, and disulfide tables | `--output` (required), `--pdb` (`4-char ID`), `--uniprot` (accession/name) |
+| `check` | `PDB`, `--json` | Read-only geometry, chain, disulfide proximity, and atom-order check | Positional `PDB` (required), `--json PATH` (optional) |
+| `prepare` | `PDB`, `--output`, `--ph`, `--protonation`, `--uniprot-record` | Repair missing heavy atoms (PDBFixer), verify UniProt disulfides, assign His (PROPKA) | `--output` (required), `--protonation propka` (default) or `fixed`, `--ph` (`7.4` default), `--uniprot-record JSON` |
+| `model` | `--method`, `--fasta`, `--output`, `--pdb`, `--python`, `--esmfold-model`, `--model-revision`, `--device` | Optional full-length modeling of missing loops/residues before `prepare` | `--method modeller` or `esmfold`, `--esmfold-model fast` (default) or `full`, `--model-revision` (`main` default), `--device auto` (default), `cpu`, `cuda` |
+| `doctor` | `--json` | Inspect installed Python runtime, GPU platforms, force fields, and external binaries | Text summary (default) or `--json` |
+| `parameterize` | `--project`, `--names` | Develop custom modified residue templates sequentially (requires `[parameterization]`) | `--project DIR` (required), `--names ...` (all `28` fitted states default) |
+
+</details>
 
 Keep repeatable workflows in one portable TOML file (every run automatically
 saves `series/run.toml` with portable relative paths):
@@ -229,7 +285,7 @@ cationize-protein run --config run.toml --restraint-atoms heavy --no-relaxed-ran
 
 Explicit CLI flags—including `--no-relaxed-ranking`, `--no-export-every-step`,
 `--no-keep-maps`, and `--no-pbsa-nonlinear`—override `true` values in
-`run.toml`. All commands and flags are documented in
+`run.toml`. Detailed explanations of each flag live in
 [docs/REFERENCE.md](docs/REFERENCE.md).
 
 <a id="built-in-vs-external-solvers"></a>
@@ -288,7 +344,7 @@ Measured on **Apple M3 Pro** (`--platform auto`, OpenCL GPU + multi-threaded CPU
 | α-Hemolysin (`7AHL`) | 2,051 | 32,305 | 224.2 s | — | 355.8 MiB | 3.3× less disk; 273 `parm7` dihedral types (from 85,036) |
 | β-Galactosidase (`1DP0`) | 4,044 | 63,390 | 874.2 s | — | 737.5 MiB | 3.5× less disk (from 2.6 GiB); `prepare` 108.3 s; 288 dihedral types |
 
-Measured on **NVIDIA L40S (`CUDA`, Ciamician HPC)** (`openmm 8.6.1`, `openmm-cuda-12`, AmberTools 25):
+Measured on **NVIDIA L40S (`CUDA`)** (`openmm 8.6.1`, `openmm-cuda-12`, AmberTools 25):
 
 | System | Configuration | Wall time | On-disk size (`du -sk`) |
 |---|---|---|---|
@@ -324,18 +380,16 @@ input structure already repeats identically across platforms and GPUs, or replay
 [Full layout and reuse](docs/OUTPUTS.md) ·
 [Protein–ligand assembly](docs/COMPLEXES.md)
 
-## Limits to know before using results
+<a id="limits-to-know-before-using-results"></a>
 
-- **Site ranking is a model.** The built-in screened-Coulomb potential chooses
-  candidate sites from electrostatics and solvent access; it does not predict
-  reaction kinetics.
-- **Planned order uses the supplied structure.** By default, the site order is
-  planned before minimization so GPU/multi-thread minimization noise never
-  alters selection order. Use `--relaxed-ranking` to re-rank after every
-  minimization, and `--site-order SITE_ORDER.csv` to replay a trajectory.
-- **Parameters are preliminary.** The 32 residue states carry fitted RESP charges
-  with transferred bonded terms ([methods](docs/METHODS.md),
-  [validation](docs/VALIDATION.md)).
+## Reproducibility and ranking order
+
+By default, carboxylate modification order is planned on the supplied structure
+before minimization so GPU and multi-thread floating-point differences never
+alter site selection across machines. Pass `--relaxed-ranking` to re-rank after
+every minimization step, or replay any saved `SITE_ORDER.csv` identically on any
+platform with `--site-order`. For methodological background and solver
+benchmarks, see [methods](docs/METHODS.md) and [validation](docs/VALIDATION.md).
 
 <a id="residue-parameters"></a>
 <a id="software-and-references"></a>
@@ -359,7 +413,7 @@ input structure already repeats identically across platforms and GPUs, or replay
 
 If you use this software or its parameter libraries, cite the archived release:
 
-Alessandro Calza (2026). *cationize-protein*, version 0.1.0.
+Alessandro Calza (2026). *cationize-protein*, version 1.0.0.
 [DOI: 10.5281/zenodo.24119586](https://doi.org/10.5281/zenodo.24119586).
 
 Citation metadata: [CITATION.cff](CITATION.cff).
@@ -371,7 +425,7 @@ Citation metadata: [CITATION.cff](CITATION.cff).
 @software{Calza2026CationizeProtein,
   author = {Alessandro Calza},
   title = {cationize-protein},
-  version = {0.1.0},
+  version = {1.0.0},
   year = {2026},
   doi = {10.5281/zenodo.24119586},
   url = {https://github.com/CalzaAlessandro/cationize-protein}

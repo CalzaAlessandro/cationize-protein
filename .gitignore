@@ -16,5 +16,6 @@ dist/
 .superpowers/
 
 .development/
+graphify-out/
 .env
 .env.*

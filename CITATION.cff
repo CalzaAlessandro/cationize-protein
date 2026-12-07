@@ -3,8 +3,8 @@ message: "If you use this software or its residue libraries, please cite this re
 title: "cationize-protein"
 type: software
 license: Apache-2.0
-version: "0.1.0"
-date-released: "2026-11-10"
+version: "1.0.0"
+date-released: "2026-12-07"
 repository-code: "https://github.com/CalzaAlessandro/cationize-protein"
 authors:
   - family-names: "Calza"

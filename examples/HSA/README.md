@@ -1,8 +1,10 @@
 # HSA cationization example
 
-This folder contains the existing **585-residue HSA series** at five
-cationization levels. The structures were minimized with the APBS-guided
-protocol and renamed using the current residue names. They were produced in the HSA campaign before this CLI release.
+This folder contains the **585-residue human serum albumin (HSA) series** at
+five cumulative cationization levels (`0%`, `25%`, `50%`, `75%`, and `100%`),
+generated directly with **`cationize-protein 1.0.0`** using the default protocol
+(`openmm`, `coulomb`, `ff14SB`, `propka` at pH `7.4`, `--restraint-atoms backbone`,
+planned ranking).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/images/hsa_workflow_dark.gif">
@@ -14,11 +16,13 @@ protocol and renamed using the current residue names. They were produced in the 
 ```text
 HSA/
 ├── 1n5u_native_ready.pdb
+├── SITE_ORDER.csv
+├── run.toml
 ├── 0/
 ├── 25/
-│   ├── minimized.pdb
-│   ├── protein.parm7
-│   └── minimized.rst7
+│   ├── protein.pdb
+│   ├── system.parm7
+│   └── system.rst7
 ├── 50/
 ├── 75/
 ├── 100/
@@ -28,15 +32,18 @@ HSA/
 └── PROVENANCE.json
 ```
 
-Each percentage has the same three structure files. The PDB is ready for
-inspection. Pair `protein.parm7` with `minimized.rst7` from the **same folder**
-to load the parameterized protein. These files describe dry, minimized
-structures; they contain no production trajectories.
+Each percentage has the same three structure files. `protein.pdb` is ready for
+inspection or docking. Pair `system.parm7` with `system.rst7` from the **same
+folder** to load the Amber topology and coordinates. These files describe dry,
+minimized structures; they contain no production trajectories.
 
+`SITE_ORDER.csv` records the full 99-step deterministic carboxylate selection
+order (including the four buried-site fallback steps at steps 96–99).
+`run.toml` stores a portable configuration matching the protocol.
 `residue_templates/` contains the individual custom `.lib` files in Amber OFF
 format. `modification_sites.csv` lists every modified residue and identifies
-sites added since the preceding checkpoint. `PROVENANCE.json` records source
-artifacts, hashes and validation checks without linking to local source paths.
+sites added since the preceding checkpoint. `PROVENANCE.json` records
+protocol settings, verification flags, and SHA-256 checksums for all files.
 
 ## Series summary
 
@@ -44,15 +51,17 @@ artifacts, hashes and validation checks without linking to local source paths.
 |---|---:|---:|---:|---:|
 | 0% | 0 | 0.00% | −14 | 17 |
 | 25% | 25 | 25.25% | +36 | 17 |
-| 50% | 50 | 50.51% | +85 | 17 |
-| 75% | 74 | 74.75% | +133 | 17 |
+| 50% | 50 | 50.51% | +86 | 17 |
+| 75% | 74 | 74.75% | +134 | 17 |
 | 100% | 99 | 100.00% | +183 | 17 |
 
-Charges are rounded sums of topology partial charges and include the native
-protonation states used in the campaign. The topology/PDB atom order,
-coordinate agreement, cumulative modification sets and 17 disulfides were
-checked at all five levels. Modified-residue charges agree with the distributed
-OFF libraries within Amber topology printing precision.
+Charges are rounded sums of topology partial charges (`ff14SB`, pH `7.4` PROPKA
+protonation, with His67 shifting from `HIP` to `HIE` between steps 91 and 92).
+Atom identity/order between `protein.pdb` and `system.parm7`, coordinate
+agreement (`≤ 0.0005 Å` PDB rounding), cumulative modification sets, and all
+17 `CYX` disulfides were verified at all five levels. Modified-residue charges
+agree with the distributed OFF libraries within Amber topology printing
+precision.
 
 ## Residue names
 
@@ -63,40 +72,44 @@ OFF libraries within Amber topology printing precision.
 | ASX | Asp side-chain carboxyl | N-terminal residue |
 | LET | C-terminal carboxyl | C-terminal Leu in this HSA model |
 
-The native N-terminal amine is retained in ASX. LET modifies the terminal
-carboxyl group; it does not modify the Leu side chain. The complete package
-also includes templates for other terminal residue identities.
+The native N-terminal amine is retained in `ASX`. `LET` modifies the terminal
+carboxyl group; it does not modify the Leu side chain. The full package library
+(`parameters/`) includes templates for all terminal residue identities.
 
-## Start a new calculation
+## Reproduce or start a new calculation
 
 With the environment activated and from the repository root:
 
 ```sh
-cationize-protein prepare examples/HSA/1n5u_native_ready.pdb \
-  --output hsa_prepared --ph 7.4
-cationize-protein run --pdb hsa_prepared/protein.pdb --output hsa_new_series \
-  --solver apbs --force-field ff14SB --formats amber openmm gromacs
+# Reproduce the default 1.0.0 HSA series cleanly into a new folder:
+cationize-protein run --pdb examples/HSA/1n5u_native_ready.pdb \
+  --output hsa_new_series --formats amber
+
+# Or launch from the portable configuration file (from examples/HSA/):
+cationize-protein run --config run.toml
 ```
 
-This creates a separate series using the current implementation and initial
-histidine assignment. APBS must be installed for this command. It does not
-modify the example files or launch MD.
+This creates a separate series using `cationize-protein 1.0.0` without
+modifying the bundled example files or launching MD.
 
 ## Figure
 
-All structures are fitted on the same 585 Cα atoms and displayed with one
+All rendered structures are fitted on the same 585 Cα atoms and displayed with one
 camera and scale. The camera is rolled to place the native IIB heart-tip axis
-(residues 292-383) vertically. Protein cartoons are colored by secondary structure;
+(residues 292–383) vertically. Protein cartoons are colored by secondary structure;
 modified residues appear as heavy-atom sticks. Native backbone aliases are
 used only in visualization copies so VMD can recognize the modified residues.
-The original example PDB names remain unchanged.
+The downloadable example structures retain unmodified standard PDB/AMBER names.
 
 The left panel contains the four text labels and highlights the active phase.
-The right panel alternates the saved HSA structures and their calculated
+The right panel alternates cumulative HSA structures and their calculated
 potential surfaces with fixed illustrations of amidation, minimization and
 protonation. The same three operation examples are repeated in the cycles.
-Their heading is **Cationization workflow**. HSA structures and surfaces retain
-their percentage labels. Native HSA has no amidation page.
+Their heading is **Cationization workflow**. Native HSA has no amidation page.
+These pre-rendered illustrations document the four-step cationization cycle and
+charge transition (render metadata and hashes of the archived visualization
+inputs are stored in [HSA_PREVIEW.json](../../docs/images/HSA_PREVIEW.json)); the
+structures and topologies in `examples/HSA/{0..100}/` are the `v1.0.0` outputs.
 
 ### Electrostatic ranking
 
@@ -109,10 +122,7 @@ The surface is colored by a screened-Coulomb calculation using the native
 topology charges, a solvent dielectric of 78.5, 0.15 M monovalent salt and
 298 K. Blue indicates negative potential, silver gray zero and red positive potential. The
 display uses the same 3 Å grid and fixed range of −5 to +5 kBT/e for all five
-percentages. Each field is calculated from its own checkpoint coordinates
-and topology charges. The figure uses screened Coulomb; the saved HSA
-cationization series was guided by APBS. Native HSA is shown above; the
-animation includes all five surfaces.
+percentages. Native HSA is shown above; the animation includes all five surfaces.
 
 ### Amidation and rotation
 

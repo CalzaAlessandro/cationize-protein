@@ -139,7 +139,7 @@ Transformers 5.20.1 and Accelerate 1.15.0, and downloaded the public
 ESMFold2-Fast checkpoint at revision
 `45fe8656f5b3ef493c17fcf9abe9a2968902e712`. A real CUDA run on an NVIDIA L40S
 completed the full CLI workflow for a 30-residue HSA fragment in float32;
-the Slurm allocation lasted 17 seconds. The output passed sequence, heavy-atom,
+the GPU run lasted 17 seconds. The output passed sequence, heavy-atom,
 coordinate and peptide-geometry checks and included per-residue confidence.
 
 These are functional tests on short fragments. Full-length HSA prediction,

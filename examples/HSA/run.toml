@@ -1,0 +1,55 @@
+# cationize-protein run settings
+# Use with: cationize-protein run --config FILE
+# Command-line flags override this file.
+
+[input]
+pdb = "1n5u_native_ready.pdb"  # Prepared native PDB; or use topology + coordinates
+# topology =  # Protein-only parm7/prmtop, top, psf or OpenMM xml
+# coordinates =  # Coordinates matching the topology
+# parameters =  # Residue libraries; omit for the bundled ones
+
+[output]
+directory = "hsa_v1_series"  # New folder, or the same run to resume
+percentages = [25, 50, 75, 100]  # Saved levels; 0% is always saved
+formats = ["amber"]  # amber, openmm, gromacs
+export_every_step = false  # Also export and validate intermediate steps
+keep_maps = false  # Keep APBS/PBSA potential maps
+
+[chemistry]
+force_field = "ff14SB"  # ff14SB, ff19SB, ff99SBildn
+protonation = "propka"  # propka or fixed
+ph = 7.4  # PROPKA pH
+
+[electrostatics]
+solver = "coulomb"  # coulomb (built-in), apbs, pbsa
+temperature_K = 298.0  # Kelvin
+solvent_dielectric = 78.5
+salt_M = 0.15  # Monovalent salt, mol/L
+probe_radius_A = 1.369  # Probe LJ half-Rmin, Å
+sampling_spacing_A = 1.0  # Candidate lattice spacing, Å
+sphere_radius_A = 5.0  # Sampling sphere around carboxyl O, Å
+
+[electrostatics.pb]
+solute_dielectric = 2.0  # apbs/pbsa only
+ion_radius_A = 2.0  # apbs/pbsa only
+spacing_A = 0.75  # apbs/pbsa only
+nonlinear = false  # pbsa only
+# apbs =  # Path or name of apbs
+# pbsa =  # Path or name of pbsa
+
+[minimization]
+engine = "openmm"  # openmm, amber, sander, pmemd
+# engine_executable =  # Serial sander or pmemd
+platform = "auto"  # auto, CPU, CUDA, OpenCL, Reference
+threads = "auto"  # OpenMM CPU threads ("auto" or positive int)
+restraint_atoms = "backbone"  # backbone (MD default) or heavy (crystal/docking)
+restraint_kcal_mol_A2 = 10.0  # Restraint force constant in kcal/(mol Å²)
+tolerance_kcal_mol_A = 0.1  # RMS force target
+max_iterations = 20000
+
+[sterics]
+beam_width = 8  # Rotamer search width
+
+[selection]
+relaxed_ranking = false  # Rank on the minimized structure at every step
+# site_order =  # Replay the order in a previous SITE_ORDER.csv

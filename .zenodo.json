@@ -1,6 +1,6 @@
 {
   "title": "cationize-protein",
-  "description": "Preliminary research software for progressive protein carboxyl amidation and export of structures and parameters for Amber, OpenMM and GROMACS. Parameters and topologies remain preliminary.",
+  "description": "Research software for progressive protein carboxyl amidation and export of validated structures and force-field topologies for Amber, OpenMM, and GROMACS.",
   "upload_type": "software",
   "creators": [
     {
@@ -11,7 +11,7 @@
   ],
   "license": "apache-2.0",
   "access_right": "open",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "related_identifiers": [
     {
       "identifier": "https://github.com/CalzaAlessandro/cationize-protein",
@@ -19,5 +19,5 @@
       "scheme": "url"
     }
   ],
-  "publication_date": "2026-11-10"
+  "publication_date": "2026-12-07"
 }
