@@ -40,8 +40,13 @@
 - **New site ranking.** Each carboxyl group is sampled on a lattice fixed to the
   group, with smooth weights and Boltzmann-weighted accessible volume scoring
   ([methods](docs/METHODS.md#progressive-site-ranking-and-steric-relaxation)).
+  **Site orders differ from 0.1.0.**
+- **Run folders created by earlier versions cannot be resumed**: the run record
+  includes the source hashes.
 - Python 3.11 to 3.14 supported (`requires-python = ">=3.11,<3.15"`).
-- New hydrogens and missing atoms are placed deterministically on `Reference`.
+- New hydrogens and missing atoms are placed with a fixed seed on one CPU thread
+  (`Reference` as fallback). 0.1.0 gave different coordinates on every run for
+  inputs without hydrogens, so results do not match 0.1.0 runs atom for atom.
 - The `0%` level is minimized with `--protonation fixed` too.
 - Parameter exports are written at requested `--percentages` stages
   (`--export-every-step` exports every intermediate step).
