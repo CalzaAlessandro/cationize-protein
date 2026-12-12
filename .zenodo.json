@@ -11,7 +11,7 @@
   ],
   "license": "apache-2.0",
   "access_right": "open",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "related_identifiers": [
     {
       "identifier": "https://github.com/CalzaAlessandro/cationize-protein",
@@ -19,5 +19,5 @@
       "scheme": "url"
     }
   ],
-  "publication_date": "2026-12-07"
+  "publication_date": "2026-12-12"
 }

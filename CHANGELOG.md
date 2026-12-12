@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1 - 2026-12-12
+
+### Fixed
+
+- **`ff19SB`: carbonyl oxygen of C-terminal cationized residues.** The amidated
+  C-terminus took the carboxylate `O2` type of the native C-terminal template, which
+  has no `O2-C-N` angle term, so one angle of the residue was left unrestrained
+  (22 of the 23 C-terminal templates available in `ff19SB`). It now uses the carbonyl `O` type.
+  `ff14SB` and `ff99SBildn` were not affected.
+
+### Added
+
+- Parameter assignment fails with an error when a bond or angle of the structure has no
+  force-field term, which OpenMM otherwise ignores silently.
+
 ## 1.0.0 - 2026-12-07
 
 ### Added
