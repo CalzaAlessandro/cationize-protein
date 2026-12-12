@@ -232,6 +232,21 @@ two profiles because their distributed native CCYM template is absent. All
 32 chemical states were supported under ff14SB. Accepted custom RESP charges
 were not refitted or altered for this repository work.
 
+## Linker torsion check - 12 December 2026
+
+The torsions of the added linker (`C-N-C1-C2` and `N-C1-C2-N3`) use the generic
+`ff14SB` terms; they were checked, not refitted. Against `ωB97X-D/6-311++G(d,p)`
+scans of a capped linker model, `MM` with `GBn2` (scan dihedrals restrained, all
+other degrees of freedom relaxed) gave `0.97` (ASC) and `0.78` (GLC) kcal/mol RMSE
+for `N-C1-C2-N3` on the SMD-water geometries. For `C-N-C1-C2` (gas-phase geometries,
+SMD single points) the RMSE is `1.80` and `1.85` kcal/mol, above the `1.0` line
+set in advance and below the `2.0` refit line. Vacuum `MM` against gas-phase `QM`
+differs by `3.05` and `2.22` kcal/mol for `N-C1-C2-N3`; that profile is dominated
+by an `NH3+···O=C` contact absent in water and is not used for a verdict. In
+`3 × 40 ns` dipeptide `MD` (`ff14SB` and `ff19SB`) the trans fraction of
+`N-C1-C2-N3` is `3.4–5.0%`, close to the `4.6%` of the Boltzmann-weighted SMD scan.
+Charges refitted with the backbone fixed gave no gain.
+
 ## Qualification limits
 
 These checks establish tested behavior and parameter conversion. They do not

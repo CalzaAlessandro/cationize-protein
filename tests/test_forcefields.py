@@ -20,17 +20,18 @@ OFF='''!!index array str
 '''
 class Fields(unittest.TestCase):
  def fake(self,p,ff19=True):
-  types=[('n','N','N',14),('ca','CT','C',12),('c','C','C',12),('o','O','O',16)]
+  types=[('n','N','N',14),('ca','CT','C',12),('c','C','C',12),('o','O','O',16),('o2','O2','O',16)]
   r=E.Element('ForceField');ats=E.SubElement(r,'AtomTypes')
   for name,cls,element,mass in types:E.SubElement(ats,'Type',name=name,**{'class':cls},element=element,mass=str(mass))
   residues=E.SubElement(r,'Residues');res=E.SubElement(residues,'Residue',name='CALA')
-  for an,t in [('N','n'),('CA','ca'),('C','c'),('O','o')]:E.SubElement(res,'Atom',name=an,type=t)
+  for an,t in [('N','n'),('CA','ca'),('C','c'),('O','o2')]:E.SubElement(res,'Atom',name=an,type=t)
   nb=E.SubElement(r,'NonbondedForce',coulomb14scale='.833333',lj14scale='.5')
   if ff19:E.SubElement(nb,'UseAttributeFromResidue',name='charge')
   for name,cls,element,mass in types:E.SubElement(nb,'Atom',type=name,sigma='.3',epsilon='.2',**({} if ff19 else {'charge':'.123'}))
   (p/'parameters').mkdir();(p/'parameters/ALT.lib').write_text(OFF)
   path=p/profile('ff19SB' if ff19 else 'ff99SBildn')['xml'];path.parent.mkdir(parents=True,exist_ok=True);E.ElementTree(r).write(path)
  def test_ff19_product_keeps_native_backbone_type_identity_for_cmap(self):
+  # The parent C-terminal template types its O as the carboxylate O2; the amidated product keeps the carbonyl type.
   with tempfile.TemporaryDirectory() as d:
    p=Path(d);self.fake(p);r=E.fromstring(custom_xml(p/'parameters','ff19SB',['ALT'],data_dir=p))
    atoms=r.find('Residues/Residue').findall('Atom');self.assertEqual([a.get('type') for a in atoms],['n','ca','c','o'])

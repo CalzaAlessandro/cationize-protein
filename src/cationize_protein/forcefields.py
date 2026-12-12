@@ -105,6 +105,8 @@ def custom_xml(folder, force_field, names=None, *, data_dir=None):
             role = inverse.get(atom['name'], atom['name'])
             # Keep parent-specific N/CA/C types, including ff19SB CMAP identities.
             carbonyl_changed = ('side' in spec['modified_groups'] and role in ('CG','CD','OD1','OE1'))
+            # The C-terminal carboxylate is an amide here; the parent's O would be the carboxylate O2 type.
+            carbonyl_changed = carbonyl_changed or (spec['context']=='c_terminal' and role=='O')
             type_name = parent.get(role) if atom['atomic_number'] != 1 and not carbonyl_changed else None
             type_name = type_name or basic_type(atom['amber_type'], atom['atomic_number'])
             if not per_residue_charge:

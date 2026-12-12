@@ -20,4 +20,37 @@ class AssignmentAPITests(unittest.TestCase):
                 self.assertEqual(len(typed.atoms),system.getNumParticles())
 
 
+class BondedCoverageTests(unittest.TestCase):
+    class _Force:
+        def __init__(self, name, count):
+            self.name, self.count = name, count
+        def getNumBonds(self):
+            return self.count
+        getNumAngles = getNumBonds
+
+    class _System:
+        def __init__(self, bonds, angles):
+            self.forces = [BondedCoverageTests._Force('HarmonicBondForce', bonds), BondedCoverageTests._Force('HarmonicAngleForce', angles)]
+        def getForces(self):
+            return [type('HarmonicBondForce', (), {'getNumBonds': lambda s, n=self.forces[0].count: n})(),
+                    type('HarmonicAngleForce', (), {'getNumAngles': lambda s, n=self.forces[1].count: n})()]
+
+    class _Topology:
+        # chain of 4 atoms: 3 bonds, 2 angles
+        def bonds(self):
+            atoms = [type('A', (), {'index': i})() for i in range(4)]
+            return [(atoms[i], atoms[i + 1]) for i in range(3)]
+
+    def test_complete_terms_pass(self):
+        from cationize_protein.bonded_coverage import check_bonded_coverage
+        check_bonded_coverage(self._System(3, 2), self._Topology())
+
+    def test_missing_angle_or_bond_term_is_an_error(self):
+        from cationize_protein.bonded_coverage import check_bonded_coverage
+        for bonds, angles in ((3, 1), (2, 2)):
+            with self.subTest(bonds=bonds, angles=angles):
+                with self.assertRaisesRegex(ValueError, 'lacks parameters'):
+                    check_bonded_coverage(self._System(bonds, angles), self._Topology())
+
+
 if __name__ == '__main__': unittest.main()

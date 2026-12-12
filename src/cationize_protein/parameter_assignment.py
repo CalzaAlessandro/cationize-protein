@@ -6,6 +6,7 @@ import xml.etree.ElementTree as E
 
 import numpy as np
 
+from .bonded_coverage import check_bonded_coverage
 from .catalog import templates
 from .forcefields import data_directory, load_forcefield, profile
 from .off import read_units
@@ -98,6 +99,7 @@ def parameterize(structure, folder, force_field='ff14SB', implicit=False, names=
     finally:
         for residue, name in renamed.items():
             residue.name = name
+    check_bonded_coverage(system, topology)
     typed = parmed.openmm.load_topology(
         topology, system, xyz=np.asarray(structure.coordinates) * unit.angstrom
     )
