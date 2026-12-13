@@ -57,24 +57,7 @@ def pbsa_input(*,temperature_K,salt_M,spacing_A,solute_dielectric,solvent_dielec
 
 
 
-def merge_bonded_types(structure):
-    """Share one type between identical bonded terms.
-
-    Structures assigned by OpenMM carry almost one dihedral type per torsion,
-    which overflows PBSA's parameter table on proteins of ordinary size.
-    """
-    for table, terms, fields in ((structure.bond_types, structure.bonds, ('k','req')),
-                                 (structure.angle_types, structure.angles, ('k','theteq')),
-                                 (structure.dihedral_types, structure.dihedrals, ('phi_k','per','phase','scee','scnb'))):
-        unique = {}
-        for term in terms:
-            key = tuple(float(getattr(term.type, name)) for name in fields)
-            term.type = unique.setdefault(key, term.type)
-        kept = {id(value) for value in unique.values()}
-        for index in range(len(table)-1, -1, -1):
-            if id(table[index]) not in kept: del table[index]
-        table.claim()
-    structure.remake_parm()
+from .amber_bundle import merge_bonded_types
 
 
 def run_pbsa(structure, info, sample_points, out, config, *, keep_map=False,nonlinear=False):

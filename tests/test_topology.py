@@ -97,7 +97,7 @@ class TopologyTests(unittest.TestCase):
                 self.assertEqual(inspect_structure(structure([['ALA', source]])).candidates, ())
 
     def test_aliases_resolve_existing_backbone_names_without_duplicate_side(self):
-        for source in ['ASL', 'ASC', 'GLS', 'GLC']:
+        for source in ['ASC', 'GLC']:
             with self.subTest(source=source):
                 result = inspect_structure(structure([['ALA', source, 'LEU']]))
                 middle = result.residues[1]
@@ -105,9 +105,15 @@ class TopologyTests(unittest.TestCase):
                 self.assertEqual(middle.native_atom_names['CA'], 'C1')
                 self.assertFalse(any(c.residue_ordinal == 2 for c in result.candidates))
                 self.assertIn(middle.native_atom_indices['CA'], result.protected_atoms)
-        result = inspect_structure(structure([['NSL', 'LCL']]))
+        result = inspect_structure(structure([['ASX', 'LET']]))
         self.assertEqual([r.canonical_name for r in result.residues], ['ASX', 'LET'])
         self.assertEqual(result.candidates, ())
+
+    def test_c_terminal_lyn_and_tym_resolve_to_parent_templates(self):
+        for name, target in (('LYN', 'LYT'), ('TYM', 'TYT')):
+            with self.subTest(name=name):
+                result = inspect_structure(structure([['ALA', name]]))
+                self.assertEqual([c.target_spec['name'] for c in result.candidates], [target])
 
     def test_chain_and_original_residue_identity_survive_repeated_numbers(self):
         result = inspect_structure(structure([['ASP', 'LEU'], ['ASP', 'LEU']]))
@@ -141,7 +147,7 @@ class TopologyTests(unittest.TestCase):
                 inspect_structure(structure([[name, 'LEU']]))
 
     def test_modified_context_mismatch_and_unbonded_cyx_are_rejected(self):
-        for sequence in [['ASL', 'LEU'], ['ALA', 'ASX'], ['CYX', 'LEU']]:
+        for sequence in [['ASC', 'LEU'], ['ALA', 'ASX'], ['CYX', 'LEU']]:
             with self.subTest(sequence=sequence), self.assertRaises(UnsupportedTopology):
                 inspect_structure(structure([sequence]))
 

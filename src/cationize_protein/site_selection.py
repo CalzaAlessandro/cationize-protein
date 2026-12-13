@@ -76,6 +76,7 @@ def sample_sites(coordinates, lj_radii_A, groups, probe_radius_A, *, spacing_A=1
     tree = cKDTree(xyz) if tree is None else tree
     reach = float(contact.max()) + window_A if len(contact) else window_A
     pieces, weights, indices, offset = [], [], {}, 0
+    base_cache = {}
     for candidate_id, (carbon, first, second) in groups.items():
         mid = (xyz[first] + xyz[second]) / 2
         axis = mid - xyz[carbon]
@@ -94,8 +95,11 @@ def sample_sites(coordinates, lj_radii_A, groups, probe_radius_A, *, spacing_A=1
         n = int(math.ceil(extent / spacing_A))
         if (2 * n + 1) ** 3 > 50_000_000:
             raise ValueError('Candidate sphere exceeds the sample limit')
-        axes = np.arange(-n, n + 1) * spacing_A
-        base = np.stack(np.meshgrid(axes, axes, axes, indexing='ij'), axis=-1).reshape(-1, 3)
+        base = base_cache.get(n)
+        if base is None:
+            axes = np.arange(-n, n + 1) * spacing_A
+            base = np.stack(np.meshgrid(axes, axes, axes, indexing='ij'), axis=-1).reshape(-1, 3)
+            base_cache[n] = base
         points = mid + base @ frame
         edge = np.minimum(np.linalg.norm(points - xyz[first], axis=1), np.linalg.norm(points - xyz[second], axis=1))
         weight = _smooth(sphere_radius_A - edge, window_A)

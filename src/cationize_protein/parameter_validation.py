@@ -61,26 +61,31 @@ def validate(project, name):
             raise ValueError('Validated Gaussian result missing')
         xyz = mk_coordinates((qm/'gaussian.log').read_text(), natoms)
         structure, order = capped_structure(mapping, xyz, charges)
-        # Both ordinary ff14SB and GBn2 must accept the exported template.
-        for implicit in (False, True):
-            typed, system = parameterize(structure, project/'parameters', implicit=implicit, names=[name])
-            expected = charges[np.asarray(order)-1]
-            error = float(np.max(np.abs(np.asarray([a.charge for a in typed.atoms])-expected)))
-            if error > 1e-7 or len(typed.bonds) != len(mapping['bonds']):
-                raise ValueError('Exported template changed fitted charges or covalent graph')
-            from openmm import Context, VerletIntegrator, Platform, unit
-            integrator = VerletIntegrator(.001*unit.picoseconds)
-            context = Context(system, integrator, Platform.getPlatformByName('Reference'))
-            context.setPositions(typed.coordinates*unit.angstrom)
-            state = context.getState(getEnergy=True, getForces=True)
-            energy = float(state.getPotentialEnergy().value_in_unit(unit.kilojoules_per_mole))
-            forces = np.asarray(state.getForces(asNumpy=True).value_in_unit(unit.kilojoules_per_mole/unit.nanometer))
-            del context, integrator
-            if not np.isfinite(energy) or not np.isfinite(forces).all():
-                raise ValueError('Exported template gives non-finite OpenMM energy/forces')
-            evidence.append(dict(conformer=label, implicit_GBn2=implicit,
-                                 charge_max_error_e=error, potential_energy_kJ_mol=energy,
-                                 n_atoms=len(typed.atoms), n_bonds=len(typed.bonds)))
+        # Validate ff14SB (vacuum + GBn2) and alternate protein force fields (ff19SB, ff99SBildn).
+        from .parameter_assignment import parameterize as assign_profile
+        for ff_name, implicit_modes in (('ff14SB', (False, True)), ('ff19SB', (False, True)), ('ff99SBildn', (False,))):
+            for implicit in implicit_modes:
+                if ff_name == 'ff14SB':
+                    typed, system = parameterize(structure, project/'parameters', implicit=implicit, names=[name])
+                else:
+                    typed, system = assign_profile(structure, project/'parameters', force_field=ff_name, implicit=implicit, names=[name])
+                expected = charges[np.asarray(order)-1]
+                error = float(np.max(np.abs(np.asarray([a.charge for a in typed.atoms])-expected)))
+                if error > 1e-7 or len(typed.bonds) != len(mapping['bonds']):
+                    raise ValueError('Exported template changed fitted charges or covalent graph')
+                from openmm import Context, VerletIntegrator, Platform, unit
+                integrator = VerletIntegrator(.001*unit.picoseconds)
+                context = Context(system, integrator, Platform.getPlatformByName('Reference'))
+                context.setPositions(typed.coordinates*unit.angstrom)
+                state = context.getState(getEnergy=True, getForces=True)
+                energy = float(state.getPotentialEnergy().value_in_unit(unit.kilojoules_per_mole))
+                forces = np.asarray(state.getForces(asNumpy=True).value_in_unit(unit.kilojoules_per_mole/unit.nanometer))
+                del context, integrator
+                if not np.isfinite(energy) or not np.isfinite(forces).all():
+                    raise ValueError('Exported template gives non-finite OpenMM energy/forces')
+                evidence.append(dict(conformer=label, force_field=ff_name, implicit_GBn2=implicit,
+                                     charge_max_error_e=error, potential_energy_kJ_mol=energy,
+                                     n_atoms=len(typed.atoms), n_bonds=len(typed.bonds)))
     result = dict(name=name, status='RESP_capped_Amber_and_OpenMM_validated',
                   fit_marker_sha256=digest(fit_marker), library_sha256=digest(library),
                   validation_code_sha256=digest(Path(__file__)),

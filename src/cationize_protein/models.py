@@ -26,7 +26,7 @@ def build(spec,units):
  name=spec['name'];context=spec['context'];parent=spec['parent']
  # A CYX model includes an explicitly disulfide-linked native capped Cys partner.
  unit=spec['source_unit'];special_thiolate=unit not in units and parent=='CYM'
- if special_thiolate:unit='CCYS'
+ if special_thiolate:unit={'n_terminal':'N','c_terminal':'C','internal':''}[context]+'CYS'
  if unit not in units:raise ValueError('Missing Amber unit '+unit)
  central=fragment(unit,name,2,True);fixed=[]
  if context!='n_terminal':
@@ -39,9 +39,10 @@ def build(spec,units):
  remove=set()
  if special_thiolate:
   remove.add(central['HG'])
-  native_s=next(a for a in units['CYM']['atoms'] if a['name']=='SG')
-  atoms[central['SG']]['amber_type']=native_s['amber_type']
-  atoms[central['SG']]['initial_template_charge_e']=native_s['initial_template_charge_e']
+  for aname in ('CB','SG'):
+   native_a=next(a for a in units['CYM']['atoms'] if a['name']==aname)
+   atoms[central[aname]]['amber_type']=native_a['amber_type']
+   atoms[central[aname]]['initial_template_charge_e']=native_a['initial_template_charge_e']
  def modify(carbon,oxygen,prefix):
   remove.add(central[oxygen]);last=central[carbon]
   retained={'OD2':'OD1','OE2':'OE1','OXT':'O'}[oxygen]
@@ -124,16 +125,27 @@ def prepare(output,amberhome=None,names=None):
    for i,(a,b) in enumerate(mapping['bonds']):
     d=np.linalg.norm(xyz[a-1]-xyz[b-1]);limit=2.3 if 16 in (mapping['atoms'][a-1]['atomic_number'],mapping['atoms'][b-1]['atomic_number']) else 1.9
     if not .7<d<limit:raise ValueError(f'Bad starting bond {name} {a} {b}: {d}')
-   route='#p HF/6-31G(d) Opt=(ModRedundant,CalcFC,MaxCycles=200) SCF=(Tight,XQC) NoSymm Pop=MK IOp(6/33=2,6/42=6)'
+   zwitterion=spec['formal_charge']==0
+   if zwitterion:
+    # Zwitterions (q = 0) collapse into intramolecular salt bridges in vacuum HF/6-31G(d).
+    # Optimize the geometry in PCM water, then evaluate the standard gas-phase MK ESP on it.
+    route='#p HF/6-31G(d) SCRF=(PCM,Solvent=Water) Opt=(ModRedundant,CalcFC,MaxCycles=250) SCF=(Tight,XQC) NoSymm'
+   else:
+    route='#p HF/6-31G(d) Opt=(ModRedundant,CalcFC,MaxCycles=250) SCF=(Tight,XQC) NoSymm Pop=MK IOp(6/33=2,6/42=6)'
    text=f'%chk=state.chk\n%mem=12GB\n%nprocshared=16\n{route}\n\n{name} {label} capped model\n\n{spec["formal_charge"]} 1\n'
    text+=''.join(f'{a["atomic_number"]} {x[0]:.9f} {x[1]:.9f} {x[2]:.9f}\n' for a,x in zip(mapping['atoms'],xyz))
    constraints=''.join('D '+' '.join(map(str,t))+' F\n' for t in mapping['torsions'])
-   # Preserve the specified protonation state during gas-phase geometry optimization.
+   # Preserve the specified protonation state during geometry optimization.
    for atom in m.GetAtoms():
     if atom.GetAtomicNum() in (7,8,16):
      for neighbor in atom.GetNeighbors():
       if neighbor.GetAtomicNum()==1:constraints+=f'B {atom.GetIdx()+1} {neighbor.GetIdx()+1} F\n'
-   text+='\n'+constraints+'\n';(folder/'opt_esp.gjf').write_text(text)
-   (folder/'initial_geometry.json').write_text(json.dumps(dict(method=method,formal_charge=spec['formal_charge'],frozen_angle_deg=target,production_forcefield=False),indent=2))
+   text+='\n'+constraints+'\n'
+   if zwitterion:
+    text+=(f'--Link1--\n%chk=state.chk\n%mem=12GB\n%nprocshared=16\n'
+           f'#p HF/6-31G(d) Geom=Check Guess=Read SCF=(Tight,XQC) NoSymm Pop=MK IOp(6/33=2,6/42=6)\n\n'
+           f'{name} {label} gas-phase MK ESP on PCM geometry\n\n{spec["formal_charge"]} 1\n\n')
+   (folder/'opt_esp.gjf').write_text(text)
+   (folder/'initial_geometry.json').write_text(json.dumps(dict(method=method,formal_charge=spec['formal_charge'],frozen_angle_deg=target,pcm_geometry_opt=zwitterion,production_forcefield=False),indent=2))
   (dest/'atom_mapping.json').write_text(json.dumps(mapping,indent=2)+'\n');records.append(dict(name=name,atoms=len(mapping['atoms']),charge=spec['formal_charge']))
  (output/'models.json').write_text(json.dumps(records,indent=2)+'\n');return records

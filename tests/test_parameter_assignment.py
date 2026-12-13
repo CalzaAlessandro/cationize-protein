@@ -42,11 +42,11 @@ class BondedCoverageTests(unittest.TestCase):
             return [(atoms[i], atoms[i + 1]) for i in range(3)]
 
     def test_complete_terms_pass(self):
-        from cationize_protein.bonded_coverage import check_bonded_coverage
+        from cationize_protein.forcefields import check_bonded_coverage
         check_bonded_coverage(self._System(3, 2), self._Topology())
 
     def test_missing_angle_or_bond_term_is_an_error(self):
-        from cationize_protein.bonded_coverage import check_bonded_coverage
+        from cationize_protein.forcefields import check_bonded_coverage
         for bonds, angles in ((3, 1), (2, 2)):
             with self.subTest(bonds=bonds, angles=angles):
                 with self.assertRaisesRegex(ValueError, 'lacks parameters'):

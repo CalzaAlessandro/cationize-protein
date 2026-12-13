@@ -12,7 +12,6 @@ import json
 import logging
 import importlib.metadata
 import importlib.util
-import math
 import numbers
 from pathlib import Path
 import shutil
@@ -27,7 +26,7 @@ from .electrostatics import APBSConfig
 from .potential_solvers import screened_coulomb, solve
 from . import site_selection
 from .sterics import RotatableBond, choose_rotamer, derive_rotations
-from .topology import LEGACY_ALIASES, _REUSED_MAPS, inspect_structure
+from .topology import _REUSED_MAPS, inspect_structure
 
 LOG = logging.getLogger(__name__)
 _VALIDATED = {'validated', 'reused_validated_HSA_template',
@@ -239,7 +238,6 @@ def _normalize_labels(structure):
                     f'PDB chain IDs {truncated[short]!r} and {raw_chain!r} collide under 1-character PDB truncation'
                 )
             truncated[short] = raw_chain
-        residue.name = LEGACY_ALIASES.get(residue.name, residue.name)
         if raw_chain and len(raw_chain) > 1:
             residue.chain = raw_chain[0]
         if residue.insertion_code and len(str(residue.insertion_code).strip()) > 1:
@@ -424,6 +422,9 @@ def _load_topology_and_coordinates(topology_path, coordinates_path):
                     residue.name = source['name']
                     residue.number = source['source_number']
                     residue.chain = source.get('chain', '')
+                    residue.insertion_code = source.get('insertion_code', '')
+                    residue.segid = source.get('segid', '')
+                    residue.ter = bool(source.get('ter', False))
                 return structure
             elif 'coordinates_A' in data and 'atoms' in data:
                 pdb_candidate = crd_path.with_name('protein.pdb')
@@ -491,19 +492,23 @@ def _native_reference(info, mode='backbone'):
         }
     return {f'{residue.ordinal}|{name}': info.coordinates[index].tolist()
             for residue in info.residues for name, index in residue.native_atom_indices.items()
-            if name in {'N', 'CA', 'C', 'O', 'SG'} and index in info.protected_atoms}
+            if name in {'N', 'CA', 'C', 'O', 'OXT', 'SG'} and index in info.protected_atoms}
 
 
 def _restraint_indices(info, mode='backbone'):
     if mode == 'heavy':
-        native_heavy = {
+        return tuple(sorted(
             index
             for residue in info.residues
             for index in residue.native_atom_indices.values()
             if info.atoms[index].atomic_number != 1
-        }
-        return tuple(sorted(set(info.protected_atoms) | native_heavy))
-    return tuple(info.protected_atoms)
+        ))
+    return tuple(sorted(
+        index
+        for residue in info.residues
+        for name, index in residue.native_atom_indices.items()
+        if name in {'N', 'CA', 'C', 'O', 'OXT', 'SG'} and index in info.protected_atoms
+    ))
 
 
 def _reference_positions(info, reference):
@@ -610,26 +615,6 @@ def _geometry(info):
         )
         raise WorkflowError(f'Invalid covalent geometry after placement/minimization: {details}')
     return dict(min_bond_A=min_d, max_bond_A=max_d)
-
-
-def _export_amber(structure, directory):
-    """Optional checked interchange files; XML/JSON remains authoritative."""
-    import parmed
-    top, rst = directory / 'protein.parm7', directory / 'protein.rst7'
-    try:
-        amber = parmed.amber.AmberParm.from_structure(structure)
-        amber.save(str(top), overwrite=False)
-        amber.save(str(rst), format='rst7', overwrite=False)
-        restored = parmed.load_file(str(top), xyz=str(rst))
-        before, after = inspect_structure(structure), inspect_structure(restored)
-        if before.bonds != after.bonds or not np.allclose(before.coordinates, after.coordinates, atol=1e-6, rtol=0) or not np.allclose(before.charges_e, after.charges_e, atol=1e-7, rtol=0) or not np.allclose(before.lj_radii_A, after.lj_radii_A, atol=1e-7, rtol=0):
-            raise WorkflowError('ParmEd Amber round trip changed physical data')
-        return dict(validated=True, files=[top.name, rst.name])
-    except Exception as exc:
-        for path in (top, rst):
-            if path.exists():
-                path.rename(path.with_name('UNVALIDATED_' + path.name))
-        return dict(validated=False, error=str(exc), authority='Use system.xml and state.json')
 
 
 def _vacuum_system(structure, parameters_dir, force_field):

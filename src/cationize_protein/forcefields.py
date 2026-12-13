@@ -94,6 +94,9 @@ def custom_xml(folder, force_field, names=None, *, data_dir=None):
             continue
         spec = by_name(name)
         source_name = ('N' if spec['context']=='n_terminal' else 'C' if spec['context']=='c_terminal' else '')+spec['parent']
+        cym_fallback = source_name not in templates and spec['parent'] == 'CYM'
+        if cym_fallback:
+            source_name = ('N' if spec['context']=='n_terminal' else 'C' if spec['context']=='c_terminal' else '')+'CYS'
         if source_name not in templates:
             raise ValueError(f'{force_field}: native parent template {source_name} is unavailable')
         parent = templates[source_name]
@@ -106,7 +109,9 @@ def custom_xml(folder, force_field, names=None, *, data_dir=None):
             # Keep parent-specific N/CA/C types, including ff19SB CMAP identities.
             carbonyl_changed = ('side' in spec['modified_groups'] and role in ('CG','CD','OD1','OE1'))
             # The C-terminal carboxylate is an amide here; the parent's O would be the carboxylate O2 type.
-            carbonyl_changed = carbonyl_changed or (spec['context']=='c_terminal' and role=='O')
+            carbonyl_changed = carbonyl_changed or ('terminal' in spec['modified_groups'] and role=='O')
+            # When falling back from missing CCYM/NCYM to CCYS/NCYS, CB/SG take CYM thiolate types from the .lib.
+            carbonyl_changed = carbonyl_changed or (cym_fallback and role in ('CB', 'SG'))
             type_name = parent.get(role) if atom['atomic_number'] != 1 and not carbonyl_changed else None
             type_name = type_name or basic_type(atom['amber_type'], atom['atomic_number'])
             if not per_residue_charge:
@@ -132,6 +137,25 @@ def custom_xml(folder, force_field, names=None, *, data_dir=None):
     if names is not None and set(found) != set(names):
         raise ValueError('One or more requested custom templates are unavailable')
     return E.tostring(root, encoding='unicode')
+
+
+def check_bonded_coverage(system, topology):
+    """Fail when a bond or angle of the topology has no force-field term.
+
+    OpenMM leaves a bond or angle without parameters unrestrained and silent, so a
+    missing term is otherwise only noticed as a geometry that falls apart.
+    """
+    bonds = sum(f.getNumBonds() for f in system.getForces() if type(f).__name__ == 'HarmonicBondForce')
+    angles = sum(f.getNumAngles() for f in system.getForces() if type(f).__name__ == 'HarmonicAngleForce')
+    degree = {}
+    edges = list(topology.bonds())
+    for first, second in edges:
+        degree[first.index] = degree.get(first.index, 0) + 1
+        degree[second.index] = degree.get(second.index, 0) + 1
+    expected_angles = sum(d * (d - 1) // 2 for d in degree.values())
+    if bonds != len(edges) or angles != expected_angles:
+        raise ValueError(f'Force field lacks parameters: {bonds}/{len(edges)} bond and '
+                         f'{angles}/{expected_angles} angle terms; check the atom types of the residue templates')
 
 
 @lru_cache(maxsize=32)

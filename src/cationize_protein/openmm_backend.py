@@ -1,5 +1,5 @@
-"""Parameter assignment and restrained minimization without Amber executables."""
-import io,json
+"""Parameter assignment without Amber executables."""
+import io
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import numpy as np
@@ -45,30 +45,10 @@ def parameterize(structure,folder,implicit=False,names=None):
  try:system=ff.createSystem(topology,nonbondedMethod=NoCutoff,constraints=None,rigidWater=False,removeCMMotion=False,residueTemplates=residue_templates)
  finally:
   for residue,name in renamed.items():residue.name=name
+ from .forcefields import check_bonded_coverage
+ check_bonded_coverage(system,topology)
  typed=parmed.openmm.load_topology(topology,system,xyz=np.asarray(structure.coordinates)*unit.angstrom)
  # Bondi radii with the same H(N) adjustment used by Amber mbondi2, in Python.
  from parmed.tools.actions import changeRadii
  changeRadii(typed,'mbondi2').execute()
  return typed,system
-
-def minimize(structure,folder,reference_positions=None,restraint_kcal_A2=10.,tolerance_kcal_A=.1,max_iterations=20000,platform='CPU',names=None):
- from openmm import Context,VerletIntegrator,CustomExternalForce,LocalEnergyMinimizer,Platform,unit
- from .topology import inspect_structure
- typed,system=parameterize(structure,folder,implicit=True,names=names)
- info=inspect_structure(typed)
- ref=np.asarray(reference_positions if reference_positions is not None else typed.coordinates,float)
- if ref.shape!=np.asarray(typed.coordinates).shape:raise ValueError('Reference coordinate mismatch')
- restraint=CustomExternalForce('k*((x-x0)^2+(y-y0)^2+(z-z0)^2)');restraint.addGlobalParameter('k',restraint_kcal_A2*418.4)
- for key in ('x0','y0','z0'):restraint.addPerParticleParameter(key)
- for i in info.protected_atoms:restraint.addParticle(int(i),(ref[int(i)]/10).tolist())
- system.addForce(restraint);integrator=VerletIntegrator(.001*unit.picoseconds)
- plat=Platform.getPlatformByName(platform);properties={'Threads':'1'} if platform=='CPU' else {}
- context=Context(system,integrator,plat,properties);context.setPositions(np.asarray(typed.coordinates)*unit.angstrom)
- LocalEnergyMinimizer.minimize(context,tolerance_kcal_A*41.84*unit.kilojoules_per_mole/unit.nanometer,max_iterations)
- state=context.getState(getPositions=True,getEnergy=True,getForces=True);xyz=np.asarray(state.getPositions(asNumpy=True).value_in_unit(unit.angstrom));forces=np.asarray(state.getForces(asNumpy=True).value_in_unit(unit.kilojoules_per_mole/unit.nanometer))/41.84
- rms=float(np.sqrt(np.mean(np.sum(forces*forces,axis=1))))
- if not np.isfinite(xyz).all() or not np.isfinite(rms):raise ValueError('Non-finite minimized state')
- typed.coordinates=xyz;record=dict(backend='OpenMM GBn2',platform=platform,restraint_kcal_mol_A2=restraint_kcal_A2,RMS_force_kcal_mol_A=rms,target_RMS_force=tolerance_kcal_A,potential_energy_kJ_mol=float(state.getPotentialEnergy().value_in_unit(unit.kilojoules_per_mole)),forcefield='ff14SB with custom RESP templates',radii='mbondi2 for subsequent APBS; GBn2 uses OpenMM implicit-solvent parameters')
- del context,integrator
- if rms>tolerance_kcal_A*1.05:raise RuntimeError('Minimization did not meet the requested RMS force tolerance: '+str(record))
- return typed,record

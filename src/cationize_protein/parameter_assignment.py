@@ -6,9 +6,8 @@ import xml.etree.ElementTree as E
 
 import numpy as np
 
-from .bonded_coverage import check_bonded_coverage
 from .catalog import templates
-from .forcefields import data_directory, load_forcefield, profile
+from .forcefields import check_bonded_coverage, data_directory, load_forcefield, profile
 from .off import read_units
 
 
@@ -112,12 +111,16 @@ def parameterize(structure, folder, force_field='ff14SB', implicit=False, names=
     known = {s['name'] for s in templates()}
     errors = []
     custom = 0
+    charges_by_name = {}
     for residue in typed.residues:
         if residue.name not in known:
             continue
         custom += 1
-        unit_data = read_units(Path(folder) / (residue.name + '.lib'))[residue.name]
-        charges = {a['name']: a['initial_template_charge_e'] for a in unit_data['atoms']}
+        charges = charges_by_name.get(residue.name)
+        if charges is None:
+            unit_data = read_units(Path(folder) / (residue.name + '.lib'))[residue.name]
+            charges = {a['name']: a['initial_template_charge_e'] for a in unit_data['atoms']}
+            charges_by_name[residue.name] = charges
         if set(charges) != {a.name for a in residue.atoms}:
             raise ValueError('Custom template atom names differ after assignment')
         errors.extend(abs(a.charge - charges[a.name]) for a in residue.atoms)

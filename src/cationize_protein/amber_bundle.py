@@ -116,6 +116,29 @@ def _off(structure):
     return '\n'.join(lines)+'\n'
 
 
+def merge_bonded_types(structure):
+    """Share one type between identical bonded terms.
+
+    Structures assigned by OpenMM carry almost one dihedral type per torsion,
+    which inflates Amber parm7 files and can overflow Amber parameter tables.
+    """
+    for table, terms, fields in (
+        (structure.bond_types, structure.bonds, ('k', 'req')),
+        (structure.angle_types, structure.angles, ('k', 'theteq')),
+        (structure.dihedral_types, structure.dihedrals, ('phi_k', 'per', 'phase', 'scee', 'scnb')),
+    ):
+        unique = {}
+        for term in terms:
+            key = tuple(float(getattr(term.type, name)) for name in fields)
+            term.type = unique.setdefault(key, term.type)
+        kept = {id(value) for value in unique.values()}
+        for index in range(len(table) - 1, -1, -1):
+            if id(table[index]) not in kept:
+                del table[index]
+        table.claim()
+    structure.remake_parm()
+
+
 def write_bundle(structure, system, directory, force_field, source_types=None, *, inplace=False):
     """Write complete ordinary frcmod plus all physical parameters and rebuild."""
     import parmed
@@ -189,6 +212,16 @@ typed=pmd.openmm.load_topology(s.topology,system,xyz=np.asarray(record['coordina
 for atom,source in zip(typed.atoms,record['atoms']):
     atom.solvent_radius=source['PB_radius_A'];atom.screen=source['GB_screen']
 parm=pmd.amber.AmberParm.from_structure(typed)
+for table,terms,fields in ((parm.bond_types,parm.bonds,('k','req')),(parm.angle_types,parm.angles,('k','theteq')),(parm.dihedral_types,parm.dihedrals,('phi_k','per','phase','scee','scnb'))):
+    unique={}
+    for term in terms:
+        key=tuple(float(getattr(term.type,name)) for name in fields)
+        term.type=unique.setdefault(key,term.type)
+    kept={id(v) for v in unique.values()}
+    for i in range(len(table)-1,-1,-1):
+        if id(table[i]) not in kept:del table[i]
+    table.claim()
+parm.remake_parm()
 parm.save(str(out/'system.parm7'),overwrite=False)
 parm.save(str(out/'system.rst7'),format='rst7',overwrite=False)
 print('Rebuilt complete physical parameters, including CMAP:',out)

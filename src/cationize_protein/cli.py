@@ -182,30 +182,6 @@ def installed_settings():
     return value
 
 
-def _available_choices(args, project):
-    """Inspect current capabilities again, including software installed later."""
-    from .dependencies import find_executable
-    from .forcefields import force_field_status
-
-    openmm = importlib.util.find_spec('openmm') is not None
-    serial = {name: bool(find_executable(name, project)) for name in ('sander', 'pmemd')}
-    if args.engine_executable and shutil.which(args.engine_executable):
-        for name in serial:
-            serial[name] = True
-    solvers = {
-        name: bool(shutil.which(getattr(args, name))) if getattr(args, name) else bool(find_executable(name, project))
-        for name in ('apbs', 'pbsa')
-    }
-    return {
-        'engine': {'openmm': openmm, 'amber': any(serial.values()), **serial},
-        'solver': {**solvers, 'coulomb': True},
-        'force_field': {
-            name: bool(force_field_status(name).get('available')) if openmm else False
-            for name in _CHOICES['force_field']
-        },
-    }
-
-
 def run_choices(args, settings, project):
     """Resolve new-run choices directly from CLI flags, saved settings, or Python defaults.
 

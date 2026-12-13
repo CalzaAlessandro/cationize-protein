@@ -191,7 +191,9 @@ def minimize(structure,folder,*,force_field='ff14SB',engine='openmm',executable=
     if not indices or indices[0]<0 or indices[-1]>=len(info.atoms):raise ValueError('Invalid restraint indices')
     ref=np.asarray(reference_positions if reference_positions is not None else info.coordinates,float)
     if ref.shape!=info.coordinates.shape or not np.isfinite(ref).all():raise ValueError('Invalid reference coordinates')
+    from .amber_bundle import merge_bonded_types
     parm=parmed.amber.AmberParm.from_structure(typed)
+    merge_bonded_types(parm)
     original_names=[r.name for r in parm.residues]
     # Amber GBn2 uses mbondi3; APBS continues to use the separately assigned mbondi2 radii.
     for residue in parm.residues:

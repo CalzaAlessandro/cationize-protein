@@ -25,11 +25,10 @@ _SIDE = {
 }
 _NATIVE_PARENT = dict(HID='HIS',HIE='HIS',HIP='HIS',ASH='ASP',GLH='GLU',
                       CYX='CYS',CYM='CYS',LYN='LYS',TYM='TYR')
-_ALIASES = dict(ASL='ASC',GLS='GLC',NSL='ASX',LCL='LET')
 
 
 def _heavy_names(name):
-    canonical = _ALIASES.get(name,name)
+    canonical = name
     spec = next((s for s in templates() if s['name']==canonical), None)
     if spec:
         # OFF metadata is authoritative for reused noncanonical atom names.
@@ -170,7 +169,7 @@ def check_pdb(path, output_path=None):
                   'Retain this state until consecutive protonation checks support a change.',residue_ordinal=r['ordinal'])
 
     def atom_xyz(r, name):
-        aliases={'N':'N1','C':'C2'} if _ALIASES.get(r['residue_name'],r['residue_name']) in {'ASC','GLC','ASX','LET'} else {}
+        aliases={'N':'N1','C':'C2'} if r['residue_name'] in {'ASC','GLC','ASX','LET'} else {}
         return next((a['coordinates_A'] for a in r['atoms'] if a['name']==aliases.get(name,name)), None)
 
     for i,r in enumerate(residues):
@@ -192,7 +191,7 @@ def check_pdb(path, output_path=None):
                           'Review the missing segment or bond geometry; declare true chain boundaries with TER and do not join a gap automatically.',
                           residue_ordinals=[r['ordinal'],after['ordinal']],distance_A=distance)
         elif not any(a['name']=='OXT' for a in r['atoms']):
-            spec=next((s for s in templates() if s['name']==_ALIASES.get(r['residue_name'],r['residue_name'])),None)
+            spec=next((s for s in templates() if s['name']==r['residue_name']),None)
             if not spec or 'terminal' not in spec['modified_groups']:
                 issue('missing_terminal_oxygen','warning',f'Chain-end residue ordinal {r["ordinal"]} has no OXT.',
                       'Add only the terminal oxygen during explicit preparation after confirming this is the intended chain end.',residue_ordinal=r['ordinal'])

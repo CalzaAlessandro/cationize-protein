@@ -22,7 +22,7 @@ class UnsupportedTopology(ValueError):
     """Input chemistry or covalent identity cannot be interpreted unambiguously."""
 
 
-LEGACY_ALIASES = {'ASL': 'ASC', 'GLS': 'GLC', 'NSL': 'ASX', 'LCL': 'LET'}
+_PARENT_ALIASES = {'ASH': 'ASP', 'GLH': 'GLU', 'LYN': 'LYS', 'TYM': 'TYR'}
 # Native Amber names -> names in the four preserved fitted templates.
 _REUSED_MAPS = {
     'ASL': {'N': 'N1', 'CA': 'C1', 'C': 'C2', 'O': 'O1', 'HA': 'H2',
@@ -100,12 +100,12 @@ def _numeric_atoms(atoms, attribute, name, *, nonnegative=False):
 
 
 def _initial_states(residues, atom_indices):
-    supported_parents = {spec['parent'] for spec in catalog.templates()} | {'ASH', 'GLH', 'LYN', 'TYM'}
+    supported_parents = {spec['parent'] for spec in catalog.templates()} | set(_PARENT_ALIASES)
     template_names = {spec['name'] for spec in catalog.templates()}
     rows = []
     for ordinal, residue in enumerate(residues, 1):
         name = str(residue.name).strip()
-        canonical = LEGACY_ALIASES.get(name, name)
+        canonical = name
         spec = catalog.by_name(canonical) if canonical in template_names else None
         if spec is None and canonical not in supported_parents:
             raise UnsupportedTopology(f'Unsupported or nonprotein residue {name} at ordinal {ordinal}')
@@ -122,7 +122,7 @@ def _initial_states(residues, atom_indices):
         if not _BACKBONE.difference({'OXT'}).issubset(indices):
             raise UnsupportedTopology(f'Incomplete protein backbone in residue ordinal {ordinal}')
         rows.append(dict(input_name=name, canonical_name=canonical,
-                         parent=spec['parent'] if spec else {'ASH':'ASP','GLH':'GLU'}.get(canonical, canonical),
+                         parent=spec['parent'] if spec else _PARENT_ALIASES.get(canonical, canonical),
                          modified_groups=tuple(spec['modified_groups']) if spec else (),
                          native_atom_indices=indices, native_atom_names=names, source_spec=spec))
     return rows
@@ -384,7 +384,7 @@ def load_amber(topology_path, coordinates_path, *, identity_pdb_path=None) -> Pr
             if len(identity.residues) != len(structure.residues) or [a.name for a in identity.atoms] != [a.name for a in structure.atoms]:
                 raise UnsupportedTopology('Identity PDB atom/residue order differs from topology')
             for source, target in zip(identity.residues, structure.residues):
-                if LEGACY_ALIASES.get(source.name, source.name) != LEGACY_ALIASES.get(target.name, target.name) or len(source.atoms) != len(target.atoms):
+                if source.name != target.name or len(source.atoms) != len(target.atoms):
                     raise UnsupportedTopology('Identity PDB residue labels differ from topology')
                 target.chain = source.chain
                 target.number = source.number

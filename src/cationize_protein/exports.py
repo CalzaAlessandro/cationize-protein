@@ -175,7 +175,7 @@ def export_system(structure, directory, formats=('amber',), force_field='ff14SB'
     import parmed as pmd
     from openmm import XmlSerializer
     from . import builder
-    from .potential_solvers import merge_bonded_types
+    from .amber_bundle import merge_bonded_types
 
     system = _physical_system(structure)
     # Capture the physical source independently of all writers.

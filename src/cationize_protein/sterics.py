@@ -242,8 +242,9 @@ def choose_rotamer(
         beam = [(initial, (), local_xyz.copy())]
         for rotation in local_axes:
             candidates = []
-            for _, angles, old in beam:
-                for angle in (0, 60, 120, 180, 240, 300):
+            for score, angles, old in beam:
+                candidates.append((score, angles + (0,), old))
+                for angle in (60, 120, 180, 240, 300):
                     new = _rotate(old, rotation, angle)
                     candidates.append((_score(new, local_moving, local_threshold, local_excluded), angles + (angle,), new))
             beam = sorted(candidates, key=lambda item: (_quantized(item[0]), item[1]))[:beam_width]
@@ -260,8 +261,9 @@ def choose_rotamer(
         beam = [(initial, (), xyz.copy())]
         for rotation in axes:
             candidates = []
-            for _, angles, old in beam:
-                for angle in (0, 60, 120, 180, 240, 300):
+            for score, angles, old in beam:
+                candidates.append((score, angles + (0,), old))
+                for angle in (60, 120, 180, 240, 300):
                     new = _rotate(old, rotation, angle)
                     candidates.append((_score(new, moving, threshold, excluded), angles + (angle,), new))
             beam = sorted(candidates, key=lambda item: (_quantized(item[0]), item[1]))[:beam_width]
