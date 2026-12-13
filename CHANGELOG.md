@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0 - 2026-12-13
+
+### Improved parameters
+
+- **Refitted all 5 neutral (`q = 0`) zwitterionic templates (`AST`, `GLT`, `ASZ`, `GLZ`, `CMT`)**
+  using PCM-optimized geometries followed by Amber-standard gas-phase `HF/6-31G(d) Pop=MK` ESP
+  fitting (`--Link1--`), eliminating gas-phase salt-bridge overpolarization and reducing ESP RRMS
+  by 13–45% across all 10 conformers (`0.055–0.100`).
+- **Dedicated custom alkyl-amide carbon type `JC` (`parameters/cationize_torsions.frcmod`).**
+  Verified unused across all 429 Amber 25 atom types and OpenMM XML force fields. Clones Amber `CT`
+  mass, LJ, bond, angle, and non-overridden torsion parameters while replacing only the spurious
+  legacy proline/backbone `CT–CT–N–C` barrier on `C–N–JC–CT` (`tau1`) with a relaxed-scan fit to
+  `wB97XD/6-311++G(d,p)` SMD water (`V1 = 0.256 [0°]`, `V2 = 0.759 [0°]`, `V3 = 0.353 [0°]`
+  kcal/mol; relaxed GBn2 barrier `9.60 → 5.41` vs QM `5.26 kcal/mol`, RMSE `1.481 → 0.215 kcal/mol`).
+  Native `PRO`/`HYP` and `ff99SBildn` backbone `CT–CT–N–C` parameters remain completely untouched.
+- Dynamic `.frcmod` loader in `forcefields.py` and `openmm_backend.py` keeps Amber (`tleap` /
+  `parm7`), OpenMM (`ff14SB`, `ff19SB`, `ff99SBildn`), and GROMACS exports consistent from one
+  source of truth.
+
+### Fixed
+
+- `qm.py`: accept Gaussian 16's `Optimization completed on the basis of negligible forces.` message.
+
 ## 1.1.0 - 2026-12-13
 
 ### Added

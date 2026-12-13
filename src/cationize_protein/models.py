@@ -48,7 +48,7 @@ def build(spec,units):
   retained={'OD2':'OD1','OE2':'OE1','OXT':'O'}[oxygen]
   amidation_atom_types(atoms,central[carbon],central[retained])
   # Preserve all unchanged atom types; only the explicitly introduced group is new.
-  pattern=[('N','N',1),('C','CT',2),('C','CT',2),('N','N3',3)]
+  pattern=[('N','N',1),('C','JC',2),('C','CT',2),('N','N3',3)]
   for j,(element,atype,nh) in enumerate(pattern,1):
    idx=len(atoms);an=f'{prefix}{j}'
    atoms.append(dict(name=an,amber_type=atype,atomic_number={'N':7,'C':6}[element],initial_template_charge_e=0.,residue=name,residue_index=2,central=True));positions.append([0.,0.,0.]);edges.append((last,idx));last=idx

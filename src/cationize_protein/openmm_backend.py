@@ -9,7 +9,16 @@ from .off import read_units
 LEGACY_ATOMS={'ASC':{'N':'N1','CA':'C1','C':'C2','O':'O1'},'GLC':{'N':'N1','CA':'C1','C':'C2','O':'O1'},'ASX':{'N':'N1','CA':'C1','C':'C2','O':'O1'},'LET':{'N':'N1','CA':'C1','C':'C2','O':'O1'}}
 
 def template_xml(folder,names=None):
- root=ET.Element('ForceField');residues=ET.SubElement(root,'Residues');count=0
+ from .forcefields import _parsed_native_xml, append_frcmod_xml, data_directory, load_frcmod_bundle, profile
+ import os
+ root=ET.Element('ForceField')
+ bundle=load_frcmod_bundle(folder)
+ if any(bundle.values()):
+  xml_path=data_directory()/profile('ff14SB')['xml']
+  stamp=os.stat(xml_path)
+  native=_parsed_native_xml(os.fspath(xml_path),stamp.st_mtime_ns,stamp.st_size)
+  append_frcmod_xml(root,bundle,native,include_nonbonded=True)
+ residues=ET.SubElement(root,'Residues');count=0
  for p in sorted(Path(folder).glob('*.lib')):
   if names is not None and p.stem not in names:continue
   name=p.stem;spec=by_name(name);unit=read_units(p)[name];r=ET.SubElement(residues,'Residue',name=name)

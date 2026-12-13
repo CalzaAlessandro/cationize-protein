@@ -15,7 +15,7 @@
       "reused_from": "ASL",
       "disulfide": false,
       "status": "reused_validated_HSA_template",
-      "library_sha256": "ea5b6047b6c48747c6d7afac936eb7003c5e6a331b6a588b1087ae0080f1d353"
+      "library_sha256": "8dfb83ed712b9b426de977a1feff521d6d25680fa3d39b26e3a0e63f13185a80"
     },
     {
       "name": "ASX",
@@ -29,7 +29,7 @@
       "reused_from": "NSL",
       "disulfide": false,
       "status": "reused_validated_HSA_template",
-      "library_sha256": "0bf41e2ce4f82af391acf498c44ea0bce33b27f7b1d846815e69bb7d37ef2f4d"
+      "library_sha256": "caec724678d392eff0b73554a5cf9cbefaa2080af97f7139c36a084e09077482"
     },
     {
       "name": "GLC",
@@ -43,7 +43,7 @@
       "reused_from": "GLS",
       "disulfide": false,
       "status": "reused_validated_HSA_template",
-      "library_sha256": "450ab17a84c2dbc4ac7d09ac21388078c05f77ea4abc10ec7a271c0301979de3"
+      "library_sha256": "a2b85b01957965f7baa4f6700893118b1d2e31700299fae3a919bc87739f9700"
     },
     {
       "name": "GLX",
@@ -58,7 +58,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.999998,
-      "library_sha256": "67daadb73842533e9237c7a0c0a5b7820c58399f30e3167bdea735801fab8b9c",
+      "library_sha256": "c3a33bc62e67f3038936e05529d5c83c6988902dc7b82f29a2834e039269ac96",
       "metrics": [
         {
           "conformation": "alpha",
@@ -83,7 +83,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999990000000001,
-      "library_sha256": "a00b40d26dc343f81b57bd2c52c09c1304c4fcf1e4e3656cd14d5d7722c5396c",
+      "library_sha256": "fcc2b2c3cda40ee45a1b79eaae558c774890b2354703fdb3e6fbc06b28df7572",
       "metrics": [
         {
           "conformation": "alpha",
@@ -108,7 +108,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 2.000001,
-      "library_sha256": "18d56658a99bfab18121bb2a18b677cb489dba3012b162b231dbc79d9bf49a75",
+      "library_sha256": "772b9791be25ac2dc6542fe5c2cd901afd17f4c367c4fcacf2ee712394e8adea",
       "metrics": [
         {
           "conformation": "alpha",
@@ -133,7 +133,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.0,
-      "library_sha256": "5dce7aeac288d441e85278c52a701f42d65b897e741c7d74d8f001b2264f9e00",
+      "library_sha256": "80b74295edfb2166a63b245bcf5c7db1cc5357e601ca66ced0c62414d1ea83b8",
       "metrics": [
         {
           "conformation": "alpha",
@@ -158,15 +158,15 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": -9.999999996956888e-07,
-      "library_sha256": "c4e43d7cef6aecf4fb5316b82253c310d7e7ba5483ad21f2b443675e78c85a5f",
+      "library_sha256": "c4d57c626c3b7afc8099752f188b5695dd42dff54519e730de0e2f5a27669079",
       "metrics": [
         {
           "conformation": "alpha",
-          "relative_RMS": 0.06702384016311601
+          "relative_RMS": 0.058055429115968664
         },
         {
           "conformation": "extended",
-          "relative_RMS": 0.12920296937697828
+          "relative_RMS": 0.09997078333038795
         }
       ]
     },
@@ -183,7 +183,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.0,
-      "library_sha256": "dd4e257072bfdf8b9c5890d23e506c3038aa7f6787e639937f34567ed2777860",
+      "library_sha256": "1fec5a042c1d64923181d0ecb9f65634ff7aca42a3e82b31f98e2fc642d048c9",
       "metrics": [
         {
           "conformation": "alpha",
@@ -208,7 +208,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.000001,
-      "library_sha256": "982d67d57cd6af88f25ae3f3eb589b1c00e5d3b27ed6ad4f7b894dbc301f503b",
+      "library_sha256": "8fc17607490dca27c3af37e0a01b4dd8a515fb7a9fed64dcfae03d2593b47843",
       "metrics": [
         {
           "conformation": "alpha",
@@ -233,15 +233,15 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 4.440892098500626e-16,
-      "library_sha256": "a4fb8dbe2fe6f3cd6b18a540ba0feb35540fdb7da628af92a74c473133593bee",
+      "library_sha256": "036b2cecb4c876a985f711c9e3d4fbdc6920740341483c56bf54c3e1d540fd9a",
       "metrics": [
         {
           "conformation": "alpha",
-          "relative_RMS": 0.10017571857706656
+          "relative_RMS": 0.05461622401013504
         },
         {
           "conformation": "extended",
-          "relative_RMS": 0.10186987201506857
+          "relative_RMS": 0.08086084022775133
         }
       ]
     },
@@ -258,7 +258,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999979999999999,
-      "library_sha256": "afc040f7aecfba08173bc312b427c57830dd90b9fc1aa1de351bdae31d70f4ab",
+      "library_sha256": "2a622bfeaa197b4a7e7c36c116859585d0167d4725bb9e1a1ca861c66f34e845",
       "metrics": [
         {
           "conformation": "alpha",
@@ -283,7 +283,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.0000020000000003,
-      "library_sha256": "046ada0554d3f4e3c2b2dc1f71363c3ea5eee94908733f18e5022d299f7445bd",
+      "library_sha256": "a5823cff0e7d077dc6d3a0e5a07ac5bc77f99272d09b92affdc5785119fbcb52",
       "metrics": [
         {
           "conformation": "alpha",
@@ -308,7 +308,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999979999999996,
-      "library_sha256": "ddeee15c9af19b1b191fac8be6974547643dce5922496d9f6a5bbb74a938108f",
+      "library_sha256": "e1e3dcc6eab1286f39f514322b0c92045103fb8dc2dafd2227062991b2cf542a",
       "metrics": [
         {
           "conformation": "alpha",
@@ -332,7 +332,7 @@
       "reused_from": "LCL",
       "disulfide": false,
       "status": "reused_validated_HSA_template",
-      "library_sha256": "51e84211afeaeb4d0806abf46a55f3e960885a30adc24cfe362c26cb51f82845"
+      "library_sha256": "dd19abd0b673a60b540aac649263dd160a18546e007e3d9657db337724a060b2"
     },
     {
       "name": "LYT",
@@ -347,7 +347,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.9999989999999999,
-      "library_sha256": "08469e38f69906cd31466502933f9fd1685b40661cb0fd47a7d1f2ecd119cf09",
+      "library_sha256": "538867f1db25ba0a02914954c7bc9023668414d702f04591d2226c9ea70243f7",
       "metrics": [
         {
           "conformation": "alpha",
@@ -372,7 +372,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999999999999996,
-      "library_sha256": "e03d3f7981fe8f4f381d81c0395a58844e0c4a02197677b198e979b3b92df521",
+      "library_sha256": "f1ef486f6ceba06afbc3427bd8de7e5f05ffe15af78218f9a467287fb2d291b2",
       "metrics": [
         {
           "conformation": "alpha",
@@ -397,7 +397,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.999999,
-      "library_sha256": "ac4b420cd94ca38953b1d8989a0c7fbd35d515c266b3093977f92baca1e7a373",
+      "library_sha256": "ae1eb173faff525f0ecd7dfbc58aa0a7ea4244a399bce14eb87d920a72738ad2",
       "metrics": [
         {
           "conformation": "alpha",
@@ -422,7 +422,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.0000010000000001,
-      "library_sha256": "a9ce4ba87db5b8819998f6fbf8c5efade070a7b4244ac491da87f3b4d9aa1e9c",
+      "library_sha256": "0db660793a23acf23beb138a3f747124149bf7481bf001eb310a99c24094c3d3",
       "metrics": [
         {
           "conformation": "alpha",
@@ -447,7 +447,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999990000000001,
-      "library_sha256": "a8ebc25f2836764ee9ea3b64bbb8ea966860d43457b82245a34205a42a1fcbbe",
+      "library_sha256": "d05d95752c4a3214e57659380f9a7c0b22e01b0b8b21d26f08f55ecd524c2d2c",
       "metrics": [
         {
           "conformation": "alpha",
@@ -472,7 +472,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999979999999999,
-      "library_sha256": "eeded5200a4929e58891b6f077efed160f989fd4b160afef9f7a1454c75e304e",
+      "library_sha256": "c056705c7657f3f5c32a0f1cb3b14ec53ca68c7c7b34f45956e8fd99071cb158",
       "metrics": [
         {
           "conformation": "alpha",
@@ -497,7 +497,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999979999999999,
-      "library_sha256": "8f9bdf6cbc630ed3dd29f9292045cfb94e4a4302ac5c8d34b2b86c8565be07b7",
+      "library_sha256": "d4f43b959a26c63679f4a009ced9c82523a495cb97fecaddd01b56bc0bd83705",
       "metrics": [
         {
           "conformation": "alpha",
@@ -522,7 +522,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.0000000000000004,
-      "library_sha256": "bc9963cbd9543f73d48b338043916eb23ec343e453c191f9851fbdcc8ef98cfe",
+      "library_sha256": "49976926976afe429dd488284888483b97125281bb25e59bdb82a0dd33471b16",
       "metrics": [
         {
           "conformation": "alpha",
@@ -547,7 +547,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.0,
-      "library_sha256": "206ed218c4a7f309bc802dd9fc3af7ebf9a2f67cd28c0945ac74948eef8928ad",
+      "library_sha256": "d3b774f4462c89602903d063ba5248fa14ea2d57ca87b5bbc300679cab4e41ed",
       "metrics": [
         {
           "conformation": "alpha",
@@ -572,7 +572,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.0,
-      "library_sha256": "abb886fb71367dc2e41e839e0bdd0fb704995c7d32db3fd5d21791a3c8fdd65b",
+      "library_sha256": "08b732dffef29455cb81aaa26f6b3035018b6bf23ca5e422c488eb5cd79cb213",
       "metrics": [
         {
           "conformation": "alpha",
@@ -597,7 +597,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 1.9999980000000002,
-      "library_sha256": "6356816d7e94e58ffb9ca4aab4e7a6e70d6b412597d0fb8f813713c04fd84a68",
+      "library_sha256": "f4bc8398d46476ebed6741cb18f721372b4fe4e505edb73a2f13f33fd6030558",
       "metrics": [
         {
           "conformation": "alpha",
@@ -622,7 +622,7 @@
       "disulfide": true,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 0.9999999999999999,
-      "library_sha256": "a447445a589d45fc77dfe035cf7e8896305f7622dc437edbe8214757f10fafe8",
+      "library_sha256": "646ea113dde8d2e59b1fd2dacc672b873047ebbadb65145fe516260b48d853a5",
       "metrics": [
         {
           "conformation": "alpha",
@@ -647,15 +647,15 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": -1.0000000000287557e-06,
-      "library_sha256": "774d0652faaad7c8bf7c535d759ffe69db1a9afe8d08ddf8ad7f9e5fb28493bd",
+      "library_sha256": "5b30dbf3f7bdbf96a9a39e29f7383a0e091d217c84ac6d5e8ac06c34a1874a0c",
       "metrics": [
         {
           "conformation": "alpha",
-          "relative_RMS": 0.11876172213257988
+          "relative_RMS": 0.08502626044711371
         },
         {
           "conformation": "extended",
-          "relative_RMS": 0.11505213238150665
+          "relative_RMS": 0.09236280940073592
         }
       ]
     },
@@ -672,15 +672,15 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": -2.220446049250313e-16,
-      "library_sha256": "0db4be67ce07f11c42aed9b1c121935d94374c5b303d3d3e20cbb1445b4b02bc",
+      "library_sha256": "e97384de2e9ab81202b1b0e074218d1c88821d831e96d788af5e56f7527501b8",
       "metrics": [
         {
           "conformation": "alpha",
-          "relative_RMS": 0.08969520639472683
+          "relative_RMS": 0.061806069047754264
         },
         {
           "conformation": "extended",
-          "relative_RMS": 0.09352591762729753
+          "relative_RMS": 0.058400087675121184
         }
       ]
     },
@@ -698,7 +698,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 2.000003,
-      "library_sha256": "e225239b8b3bf37bd6a829363d604ea00e1ab5f313f2d5be142d3d0edd28cdb2",
+      "library_sha256": "4a3b07bf3570a2fccd886e363a15dd41818ede238d4fe52df58b7fc860995786",
       "metrics": [
         {
           "conformation": "alpha",
@@ -723,15 +723,15 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 9.999999999177334e-07,
-      "library_sha256": "533e111e617546090e5d9d02e321052be60db10b575d7f44ae5fe31237db3798",
+      "library_sha256": "7465c9482a481338d002d3323b85da8b2737f144435722a8e7d996a668a1289f",
       "metrics": [
         {
           "conformation": "alpha",
-          "relative_RMS": 0.09795937190353288
+          "relative_RMS": 0.06629739421923975
         },
         {
           "conformation": "extended",
-          "relative_RMS": 0.10275607134869659
+          "relative_RMS": 0.07743941003773057
         }
       ]
     },
@@ -749,7 +749,7 @@
       "disulfide": false,
       "status": "RESP_capped_Amber_and_OpenMM_validated",
       "charge_e": 2.0,
-      "library_sha256": "c73c07da3f47e6bf6abfc64b8dc220d3db70e36eb83ca247997c6dc0c7959b64",
+      "library_sha256": "9cb17a8651b87f97bd18d5fb2e98c2253252ae201a7207ab6268af5b7ca2f448",
       "metrics": [
         {
           "conformation": "alpha",
@@ -761,5 +761,13 @@
         }
       ]
     }
-  ]
+  ],
+  "custom_frcmod": {
+    "file": "cationize_torsions.frcmod",
+    "sha256": "808d4faa91c074cdfb83c6c2faf515f34a6cbe3768783d2f29651f5be371730c",
+    "custom_atom_types": [
+      "JC"
+    ],
+    "note": "JC clones Amber CT and replaces only C-N-JC-CT (tau1) with the wB97XD/6-311++G(d,p) SMD water relaxed-scan fit; native PRO/HYP/backbone CT-CT-N-C is untouched."
+  }
 }

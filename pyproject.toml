@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cationize-protein"
-version = "1.1.0"
+version = "1.2.0"
 description = "Progressive electrostatic-guided protein carboxyl amidation"
 readme = "README.md"
 license = "Apache-2.0"
@@ -44,5 +44,5 @@ parameterization = ["rdkit"]
 where = ["src"]
 
 [tool.setuptools.data-files]
-"share/cationize-protein/parameters" = ["parameters/*.lib", "parameters/*.json", "parameters/*.xml", "parameters/*.csv"]
+"share/cationize-protein/parameters" = ["parameters/*.lib", "parameters/*.json", "parameters/*.xml", "parameters/*.csv", "parameters/*.frcmod"]
 "share/cationize-protein/parameters/provenance" = ["parameters/provenance/*.py"]

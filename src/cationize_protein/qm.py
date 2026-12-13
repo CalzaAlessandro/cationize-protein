@@ -29,7 +29,7 @@ def run(source,output,executable='g16'):
  expected_links=2 if '--Link1--' in (attempt/'input.gjf').read_text(errors='replace') else 1
  valid=(result.returncode==0
         and text.count('Normal termination of Gaussian')>=expected_links
-        and all(s in text for s in ('Optimization completed.','ESP Fit Center')))
+        and all(s in text for s in ('Optimization completed','ESP Fit Center')))
  record=dict(returncode=result.returncode,wall_seconds=time.time()-start,input_sha256=digest(source/'opt_esp.gjf'),log_sha256=digest(attempt/'gaussian.log'),executable=binary,job_id=os.environ.get('SLURM_JOB_ID'),partition=os.environ.get('SLURM_JOB_PARTITION'),validated=valid)
  (attempt/('QM_COMPLETE.json' if valid else 'QM_FAILED.json')).write_text(json.dumps(record,indent=2)+'\n')
  if not valid:raise RuntimeError(f'Gaussian/ESP failed: {attempt}')

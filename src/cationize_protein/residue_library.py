@@ -23,7 +23,7 @@ def export_residue_library(source, destination):
             raise ValueError(f'Validated template {name} hash differs from its manifest')
         accepted.append(name)
     data={path.name:path.read_bytes() for path in source.iterdir() if path.is_file() and
-          (path.suffix in {'.json','.xml','.csv'} or path.name in {name+'.lib' for name in accepted})}
+          (path.suffix in {'.json','.xml','.csv','.frcmod'} or path.name in {name+'.lib' for name in accepted})}
     text='''# Individual cationized residue templates
 
 Each NAME.lib is one residue in Amber OFF format. The .lib extension is a

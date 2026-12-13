@@ -17,7 +17,7 @@
     "aminont12.lib": "a7a267adbe63c3559283204ffd135b37e14dac0f33a7eae76f94cba80a56b58c",
     "aminoct12.lib": "4f45d160211ae20450ee59632012cba3ada60a5129de410da1bfbfd7f9a9a5f7"
   },
-  "generation_sha256": "aa7c3c105cdc74033ffd01caa26b8548d34a710cab41738997fdf72659678e32",
+  "generation_sha256": "f0188fb3708c88d3068bead2396cba5582d4814522b6cee07cbbd69e5ac6d723",
   "atoms": [
     {
       "name": "N",
@@ -29,7 +29,7 @@
       "central": true,
       "index": 1,
       "model_index": 1,
-      "charge_e": -0.344058
+      "charge_e": -0.362333
     },
     {
       "name": "H",
@@ -41,7 +41,7 @@
       "central": true,
       "index": 2,
       "model_index": 2,
-      "charge_e": 0.212767
+      "charge_e": 0.175679
     },
     {
       "name": "CA",
@@ -53,7 +53,7 @@
       "central": true,
       "index": 3,
       "model_index": 3,
-      "charge_e": 0.108483
+      "charge_e": 0.122624
     },
     {
       "name": "HA",
@@ -65,7 +65,7 @@
       "central": true,
       "index": 4,
       "model_index": 4,
-      "charge_e": 0.08117
+      "charge_e": 0.003181
     },
     {
       "name": "CB",
@@ -77,7 +77,7 @@
       "central": true,
       "index": 5,
       "model_index": 5,
-      "charge_e": -0.181129
+      "charge_e": 0.27444
     },
     {
       "name": "HB2",
@@ -89,7 +89,7 @@
       "central": true,
       "index": 6,
       "model_index": 6,
-      "charge_e": 0.052612
+      "charge_e": -0.082734
     },
     {
       "name": "HB3",
@@ -101,7 +101,7 @@
       "central": true,
       "index": 7,
       "model_index": 7,
-      "charge_e": 0.052612
+      "charge_e": -0.082734
     },
     {
       "name": "CG",
@@ -113,7 +113,7 @@
       "central": true,
       "index": 8,
       "model_index": 8,
-      "charge_e": 0.852063
+      "charge_e": 0.649969
     },
     {
       "name": "OD1",
@@ -125,7 +125,7 @@
       "central": true,
       "index": 9,
       "model_index": 9,
-      "charge_e": -0.76122
+      "charge_e": -0.719525
     },
     {
       "name": "OD2",
@@ -137,7 +137,7 @@
       "central": true,
       "index": 10,
       "model_index": 10,
-      "charge_e": -0.76122
+      "charge_e": -0.719525
     },
     {
       "name": "C",
@@ -149,7 +149,7 @@
       "central": true,
       "index": 11,
       "model_index": 11,
-      "charge_e": 0.455123
+      "charge_e": 0.478172
     },
     {
       "name": "O",
@@ -161,7 +161,7 @@
       "central": true,
       "index": 12,
       "model_index": 12,
-      "charge_e": -0.544643
+      "charge_e": -0.510445
     },
     {
       "name": "T1",
@@ -173,7 +173,7 @@
       "central": true,
       "index": 13,
       "model_index": 19,
-      "charge_e": -0.601893
+      "charge_e": -0.553414
     },
     {
       "name": "HT11",
@@ -185,11 +185,11 @@
       "central": true,
       "index": 14,
       "model_index": 20,
-      "charge_e": 0.318532
+      "charge_e": 0.309714
     },
     {
       "name": "T2",
-      "amber_type": "CT",
+      "amber_type": "JC",
       "atomic_number": 6,
       "initial_template_charge_e": 0.0,
       "residue": "AST",
@@ -197,7 +197,7 @@
       "central": true,
       "index": 15,
       "model_index": 21,
-      "charge_e": 0.401531
+      "charge_e": 0.122152
     },
     {
       "name": "HT21",
@@ -209,7 +209,7 @@
       "central": true,
       "index": 16,
       "model_index": 22,
-      "charge_e": -0.018888
+      "charge_e": 0.057844
     },
     {
       "name": "HT22",
@@ -221,7 +221,7 @@
       "central": true,
       "index": 17,
       "model_index": 23,
-      "charge_e": -0.018888
+      "charge_e": 0.057844
     },
     {
       "name": "T3",
@@ -233,7 +233,7 @@
       "central": true,
       "index": 18,
       "model_index": 24,
-      "charge_e": -0.146126
+      "charge_e": 0.100093
     },
     {
       "name": "HT31",
@@ -245,7 +245,7 @@
       "central": true,
       "index": 19,
       "model_index": 25,
-      "charge_e": 0.127319
+      "charge_e": 0.063484
     },
     {
       "name": "HT32",
@@ -257,7 +257,7 @@
       "central": true,
       "index": 20,
       "model_index": 26,
-      "charge_e": 0.127319
+      "charge_e": 0.063484
     },
     {
       "name": "T4",
@@ -269,7 +269,7 @@
       "central": true,
       "index": 21,
       "model_index": 27,
-      "charge_e": -0.240784
+      "charge_e": -0.41552
     },
     {
       "name": "HT41",
@@ -281,7 +281,7 @@
       "central": true,
       "index": 22,
       "model_index": 28,
-      "charge_e": 0.276439
+      "charge_e": 0.322517
     },
     {
       "name": "HT42",
@@ -293,7 +293,7 @@
       "central": true,
       "index": 23,
       "model_index": 29,
-      "charge_e": 0.276439
+      "charge_e": 0.322517
     },
     {
       "name": "HT43",
@@ -305,7 +305,7 @@
       "central": true,
       "index": 24,
       "model_index": 30,
-      "charge_e": 0.276439
+      "charge_e": 0.322517
     }
   ],
   "bonds": [
@@ -457,7 +457,7 @@
   },
   "torsions": [],
   "model_provenance": {
-    "atom_mapping_sha256": "8b1e92260681ad473812f1686591b00e8d7ac794735ed873e64e05add94be58c",
+    "atom_mapping_sha256": "f2b22b19644a2838526e56c8fdad70bbc23ef6914e3817d6a4c0208396d3a3f9",
     "residue_to_capped_model_atom_ids": [
       1,
       2,

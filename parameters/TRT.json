@@ -333,7 +333,7 @@
     },
     {
       "name": "T2",
-      "amber_type": "CT",
+      "amber_type": "JC",
       "atomic_number": 6,
       "initial_template_charge_e": 0.0,
       "residue": "TRT",

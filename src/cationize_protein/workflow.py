@@ -149,7 +149,7 @@ def validate_inputs(config: WorkflowConfig):
         engine_binary=amber_executable(config.engine,config.engine_executable)
     signature = dict(schema_version=2, inputs=inputs, parameters_dir=str(parameters),
                      parameter_bundle_sha256={p.name:_sha(p) for p in sorted(parameters.iterdir())
-                         if p.is_file() and p.suffix in {'.lib','.json','.xml','.csv'}},
+                         if p.is_file() and p.suffix in {'.lib','.json','.xml','.csv','.frcmod'}},
                      native_forcefield_sha256=_native_field_hashes(config.force_field),
                      apbs=settings, apbs_sha256=_sha(executable) if executable else None, percentages=labels,
                      probe_radius_A=float(config.probe_radius_A), sampling_spacing_A=float(config.sampling_spacing_A),
