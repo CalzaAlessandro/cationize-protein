@@ -2,12 +2,13 @@
 
 Build progressively cationized proteins and export validated structures and
 force-field topologies for Amber, OpenMM, and GROMACS.
+Companion of [`anionize-protein`](https://github.com/CalzaAlessandro/anionize-protein).
 
 <p align="center">
   <a href="https://doi.org/10.5281/zenodo.24119586"><img src="https://img.shields.io/badge/Archive-10.5281%2Fzenodo.24119586-2457A7?style=flat" alt="Archive DOI: 10.5281/zenodo.24119586"></a>
   <a href="https://github.com/CalzaAlessandro/cationize-protein/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/CalzaAlessandro/cationize-protein/tests.yml?branch=main&amp;style=flat&amp;label=Tests" alt="Software tests"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-58616B?style=flat" alt="Python: 3.11 to 3.14"></a>
-  <a href="https://github.com/CalzaAlessandro/cationize-protein/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-2E7D32?style=flat" alt="Release: v1.0.0"></a>
+  <a href="https://github.com/CalzaAlessandro/cationize-protein/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Release-v1.1.0-2E7D32?style=flat" alt="Release: v1.1.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-607D8B?style=flat" alt="License: Apache-2.0"></a>
 </p>
 
@@ -446,7 +447,7 @@ benchmarks, see [methods](docs/METHODS.md) and [validation](docs/VALIDATION.md).
 
 If you use this software or its parameter libraries, cite the archived release:
 
-Alessandro Calza (2026). *cationize-protein*, version 1.0.0.
+Alessandro Calza (2026). *cationize-protein*, version 1.1.0.
 [DOI: 10.5281/zenodo.24119586](https://doi.org/10.5281/zenodo.24119586).
 
 Citation metadata: [CITATION.cff](CITATION.cff).
@@ -458,7 +459,7 @@ Citation metadata: [CITATION.cff](CITATION.cff).
 @software{Calza2026CationizeProtein,
   author = {Alessandro Calza},
   title = {cationize-protein},
-  version = {1.0.0},
+  version = {1.1.0},
   year = {2026},
   doi = {10.5281/zenodo.24119586},
   url = {https://github.com/CalzaAlessandro/cationize-protein}

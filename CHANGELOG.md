@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 - 2026-12-13
+
+### Added
+
+- **Custom experimental site order files (`--site-order` / `selection.site_order`).**
+  In addition to replaying a saved `SITE_ORDER.csv`, `--site-order` now accepts
+  human-readable plain-text lists (e.g. `A:56`, `A:GLU60`, `A:585:terminal`, with
+  `#` comments) and custom CSV files (`chain,residue[,residue_name][,group][,step]`).
+  All entries are resolved and validated against the input structure before
+  minimization starts; shorter lists apply the supplied sites first and hand
+  remaining steps to the built-in ranking rule.
+
+### Fixed
+
+- **`CMT` (`ff19SB` / `ff14SB`) force-field fallback** in `parameter_assignment.py`
+  and **`--restraint-atoms heavy` anchoring** of native unmodified side chains.
+- Removed unused legacy code paths and aligned module architecture with companion
+  [`anionize-protein`](https://github.com/CalzaAlessandro/anionize-protein).
+
+### Documentation and visuals
+
+- Replaced light and dark repository banners with clean, symmetric, overlap-free
+  surface-charge progression illustrations (`docs/images/banner.webp`,
+  `docs/images/banner_dark.webp`).
+
 ## 1.0.1 - 2026-12-12
 
 ### Fixed
