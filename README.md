@@ -13,7 +13,7 @@ force-field topologies for Amber, OpenMM, and GROMACS.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner_dark.webp">
-  <img src="docs/images/banner.webp" width="100%" alt="Illustration of progressive protein cationization with explicit aminoethyl-amide side chains and schematic charge sites">
+  <img src="docs/images/banner.webp" width="100%" alt="Illustration of progressive protein cationization showing surface charge sites shifting from negative (−) to positive (+)">
 </picture>
 
 <a id="quick-navigation"></a>
