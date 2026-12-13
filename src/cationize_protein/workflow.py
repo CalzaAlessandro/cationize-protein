@@ -1137,8 +1137,9 @@ def _warn_if_not_reproducible(config, replay):
 def run(config: WorkflowConfig):
     """Create or automatically resume one hash-verified progressive run."""
     signature = validate_inputs(config)
-    replay = site_selection.read_site_order(config.site_order_path) if config.site_order_path is not None else None
-    _warn_if_not_reproducible(config, replay)
+    raw_replay = site_selection.read_site_order(config.site_order_path) if config.site_order_path is not None else None
+    replay = None
+    _warn_if_not_reproducible(config, raw_replay)
     pdb_report=None
     if config.pdb_path is not None:
         from .preflight import check_pdb
@@ -1150,6 +1151,11 @@ def run(config: WorkflowConfig):
     if new:
         structure, system = _initial_structure(config, pdb_report=pdb_report)
         initial = inspect_structure(structure)
+        if raw_replay is not None:
+            try:
+                replay = site_selection.resolve_site_order(raw_replay, initial)
+            except ValueError as exc:
+                raise WorkflowError(str(exc)) from exc
         modified = sum(len(residue.modified_groups) for residue in initial.residues)
         total = modified + len(initial.candidates)
         plan = stage_counts(total, config.percentages)
@@ -1173,7 +1179,7 @@ def run(config: WorkflowConfig):
 
         def site_plan():
             """Order of all substitutions of this run, ranked before any minimization."""
-            if config.relaxed_ranking or replay is not None:
+            if config.relaxed_ranking or raw_replay is not None:
                 return None
             return _plan_site_order(config, structure, reference, total, max(count for _, count in plan) - modified,
                                     internal / 'plan')
@@ -1252,6 +1258,12 @@ def run(config: WorkflowConfig):
             committed[step] = (checkpoint, record)
         if sorted(committed) != list(range(max(committed) + 1)):
             raise WorkflowError('Committed step history has a gap')
+        if raw_replay is not None and replay is None:
+            baseline_structure, _, _ = _read_checkpoint(baseline)
+            try:
+                replay = site_selection.resolve_site_order(raw_replay, inspect_structure(baseline_structure))
+            except ValueError as exc:
+                raise WorkflowError(str(exc)) from exc
         planned = reference_record.get('site_plan') or []
         if replay is None and not config.relaxed_ranking and reference_record.get('site_plan') is None:
             raise WorkflowError('The run record has no site plan')

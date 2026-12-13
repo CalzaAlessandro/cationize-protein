@@ -105,6 +105,39 @@ class RunBehaviourTests(unittest.TestCase):
             self.assertEqual([(step/'exports').is_dir() for step in steps], [True, True, True])
             self.assertEqual(json.loads((output/'RUN.json').read_text())['threads'], 2)
 
+    def test_custom_human_site_order_text_and_csv_run_and_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = Path(tmp)/'ref'
+            self.assertEqual(self.run_peptide(ref, '--protonation', 'fixed'), 0)
+            rows = [line.split(',') for line in (ref/'SITE_ORDER.csv').read_text().splitlines()[1:]]
+            reversed_rows = rows[::-1]
+            txt = Path(tmp)/'custom.txt'
+            txt.write_text(
+                '# Custom experimental site order\n'
+                + ''.join(f'{row[2]}:{row[4]}{row[3]}:{row[5]}\n' for row in reversed_rows)
+            )
+            out_txt = Path(tmp)/'out_txt'
+            self.assertEqual(self.run_peptide(out_txt, '--protonation', 'fixed', '--site-order', str(txt)), 0)
+            self.assertEqual(read_site_order(out_txt/'SITE_ORDER.csv'), [row[1] for row in reversed_rows])
+            self.assertEqual((out_txt/'SITE_ORDER.csv').read_text().count(',yes\n'), len(reversed_rows))
+            # Resuming with the same custom text file succeeds cleanly.
+            self.assertEqual(self.run_peptide(out_txt, '--protonation', 'fixed', '--site-order', str(txt)), 0)
+            # Custom CSV (chain,residue,group) also works end-to-end.
+            custom_csv = Path(tmp)/'custom.csv'
+            custom_csv.write_text(
+                'chain,residue,group\n'
+                + ''.join(f'{row[2]},{row[3]},{row[5]}\n' for row in reversed_rows)
+            )
+            out_csv = Path(tmp)/'out_csv'
+            self.assertEqual(self.run_peptide(out_csv, '--protonation', 'fixed', '--site-order', str(custom_csv)), 0)
+            self.assertEqual(read_site_order(out_csv/'SITE_ORDER.csv'), [row[1] for row in reversed_rows])
+            # Invalid entry fails before creating the output directory.
+            bad_txt = Path(tmp)/'bad.txt'
+            bad_txt.write_text('A:999\n')
+            out_bad = Path(tmp)/'out_bad'
+            self.assertEqual(self.run_peptide(out_bad, '--protonation', 'fixed', '--site-order', str(bad_txt)), 1)
+            self.assertFalse(out_bad.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

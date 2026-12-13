@@ -227,7 +227,7 @@ cationize-protein run --pdb prepared/protein.pdb --output docking_receptors \
 | `--platform` | OpenMM hardware platform | `auto` (default, `CUDA` → `OpenCL` → `CPU`), `CUDA`, `OpenCL`, `CPU`, `Reference` |
 | `--threads` | OpenMM CPU thread count | `auto` (default, up to `8` on `CPU`, `1` with GPU) or positive integer |
 | `--relaxed-ranking` / `--no-relaxed-ranking` | Re-rank remaining carboxylates after each minimization instead of planning once on the input structure | `--no-relaxed-ranking` (default, planned), `--relaxed-ranking` |
-| `--site-order` | Replay an exact modification order instead of ranking | Off (default) or path to an earlier `SITE_ORDER.csv` |
+| `--site-order` | Follow a custom modification order instead of ranking | Off (default) or path to a plain-text site list (`A:42`, `A:585:terminal`), `chain,residue[,group]` CSV, or saved `SITE_ORDER.csv` |
 | `--export-every-step` / `--no-export-every-step` | Export and validate topologies at every substitution step | `--no-export-every-step` (default, `--percentages` only), `--export-every-step` |
 | `--verbose` | Print debug-level diagnostic logs | Off (default) or `--verbose` |
 | `--config` | Load settings from a TOML file (CLI flags override file values) | Path to `.toml` file |
@@ -287,6 +287,39 @@ Explicit CLI flags—including `--no-relaxed-ranking`, `--no-export-every-step`,
 `--no-keep-maps`, and `--no-pbsa-nonlinear`—override `true` values in
 `run.toml`. Detailed explanations of each flag live in
 [docs/REFERENCE.md](docs/REFERENCE.md).
+
+### Custom experimental site order (`--site-order`)
+
+If you have experimental reactivity data (for example, MS mapping or site-directed
+modification priorities) and want to prescribe the exact order of modified sites,
+pass `--site-order PATH` (or `selection.site_order` in `run.toml`). Three file
+formats are accepted:
+
+- **Plain-text list** (one site per line; blank lines and `#` comments ignored):
+  ```text
+  # Preferred modification order (PDB chain:residue[:side|terminal])
+  A:56
+  A:GLU60
+  A:585:terminal
+  ```
+  Single-chain proteins can omit the chain (`ASP56`, `60`, `585:terminal`). For a
+  C-terminal `ASP`/`GLU` with both side-chain and terminal carboxylates unmodified,
+  append `:side` or `:terminal` to disambiguate.
+- **Custom CSV** with a `residue` column and optional `step`, `chain`,
+  `residue_name`, and `group` (`side` or `terminal`) columns:
+  ```csv
+  chain,residue,group
+  A,56,side
+  A,60,side
+  A,585,terminal
+  ```
+- **Saved `SITE_ORDER.csv`** from a previous run (`step,candidate_id,...`) for exact
+  replay.
+
+Every entry is validated against the input structure before minimization begins.
+If the file lists fewer sites than the highest requested percentage, the listed
+sites are applied first and any remaining steps fall back to the built-in ranking
+rule.
 
 <a id="built-in-vs-external-solvers"></a>
 <a id="optional-external-software"></a>

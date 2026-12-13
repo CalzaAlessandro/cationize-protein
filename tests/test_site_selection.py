@@ -8,8 +8,9 @@ from scipy.spatial.transform import Rotation
 
 from cationize_protein.potential_solvers import screened_coulomb
 from cationize_protein.site_selection import (
-    SiteRank, order_sites, rank_sites, read_site_order, render_site_order, sample_sites)
-from cationize_protein.topology import Candidate
+    SiteRank, order_sites, rank_sites, read_site_order, render_site_order, resolve_site_order, sample_sites)
+from cationize_protein.topology import Candidate, ResidueState
+from types import SimpleNamespace
 
 
 def carboxyl(origin, direction):
@@ -125,7 +126,10 @@ class SiteOrderFileTests(unittest.TestCase):
 
     def test_malformed_orders_are_rejected(self):
         bad = {'gap': 'step,candidate_id\n1,a\n3,b\n', 'repeat': 'step,candidate_id\n1,a\n2,a\n',
-               'columns': 'step,site\n1,a\n', 'text': 'step,candidate_id\none,a\n'}
+               'columns': 'step,site\n1,a\n', 'text': 'step,candidate_id\none,a\n',
+               'bad_group': 'chain,residue,group\nA,42,backbone\n',
+               'empty_csv': 'chain,residue\n',
+               'conflict_name': 'chain,residue,residue_name\nA,ASP42,GLU\n'}
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in bad.items():
                 with self.subTest(name):
@@ -133,6 +137,81 @@ class SiteOrderFileTests(unittest.TestCase):
                     path.write_text(text)
                     with self.assertRaises(ValueError):
                         read_site_order(path)
+            empty_txt = Path(tmp) / 'empty.txt'
+            empty_txt.write_text('# comments only\n\n')
+            with self.assertRaises(ValueError):
+                read_site_order(empty_txt)
+            bad_txt = Path(tmp) / 'comma.txt'
+            bad_txt.write_text('A:42\nA,43\n')
+            with self.assertRaises(ValueError):
+                read_site_order(bad_txt)
+
+    def test_custom_text_and_csv_orders_parse_and_resolve(self):
+        def res(ordinal, name, parent, chain, pdb_id, context='internal'):
+            return ResidueState(ordinal, name, name, parent, context, (), chain, 1, pdb_id, (), {}, {}, None)
+
+        topology = SimpleNamespace(
+            residues=(
+                res(1, 'ALA', 'ALA', 'A', '10', 'n_terminal'),
+                res(2, 'ASP', 'ASP', 'A', '42'),
+                res(3, 'GLH', 'GLU', 'A', '100A'),
+                res(4, 'ASP', 'ASP', 'A', '120', 'c_terminal'),
+                res(5, 'GLU', 'GLU', 'B', '42', 'c_terminal'),
+            ),
+            candidates=(
+                Candidate('r2:chain=A:pdb=42:group=side', 2, 'side', (0, 1), {}),
+                Candidate('r3:chain=A:pdb=100A:group=side', 3, 'side', (0, 1), {}),
+                Candidate('r4:chain=A:pdb=120:group=side', 4, 'side', (0, 1), {}),
+                Candidate('r4:chain=A:pdb=120:group=terminal', 4, 'terminal', (0, 1), {}),
+                Candidate('r5:chain=B:pdb=42:group=side', 5, 'side', (0, 1), {}),
+                Candidate('r5:chain=B:pdb=42:group=terminal', 5, 'terminal', (0, 1), {}),
+            ),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            txt = Path(tmp) / 'sites.txt'
+            txt.write_text(
+                '# Experimental site order\n'
+                'A:ASP42  # inline comment\n'
+                'GLU 100A side\n'
+                'A:120:terminal\n'
+                'A 120 side\n'
+                'r5:chain=B:pdb=42:group=side\n'
+            )
+            entries = read_site_order(txt)
+            self.assertEqual(resolve_site_order(entries, topology), [
+                'r2:chain=A:pdb=42:group=side',
+                'r3:chain=A:pdb=100A:group=side',
+                'r4:chain=A:pdb=120:group=terminal',
+                'r4:chain=A:pdb=120:group=side',
+                'r5:chain=B:pdb=42:group=side',
+            ])
+            custom_csv = Path(tmp) / 'custom.csv'
+            custom_csv.write_text(
+                'step,chain,residue,residue_name,group\n'
+                '1,A,120,ASP,terminal\n'
+                '2,A,42,,\n'
+                '3,,100A,GLU,side\n'
+            )
+            self.assertEqual(resolve_site_order(read_site_order(custom_csv), topology), [
+                'r4:chain=A:pdb=120:group=terminal',
+                'r2:chain=A:pdb=42:group=side',
+                'r3:chain=A:pdb=100A:group=side',
+            ])
+            # Ambiguous dual-group terminal residue without :side/:terminal
+            with self.assertRaisesRegex(ValueError, 'specify :side or :terminal'):
+                resolve_site_order(['A:120'], topology)
+            # Ambiguous chainless residue present in chains A and B
+            with self.assertRaisesRegex(ValueError, 'multiple chains'):
+                resolve_site_order(['42:side'], topology)
+            # Residue name mismatch
+            with self.assertRaisesRegex(ValueError, 'specifies GLU'):
+                resolve_site_order(['A:GLU42'], topology)
+            # Non-modifiable residue
+            with self.assertRaisesRegex(ValueError, 'no unmodified carboxyl group'):
+                resolve_site_order(['A:10'], topology)
+            # Duplicate via different spellings
+            with self.assertRaisesRegex(ValueError, 'duplicates site'):
+                resolve_site_order(['A:42', 'A:ASP42:side'], topology)
 
 
 if __name__ == '__main__':

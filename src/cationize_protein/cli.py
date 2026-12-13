@@ -132,7 +132,7 @@ def parser():
     perf_group.add_argument('--relaxed-ranking', action=argparse.BooleanOptionalAction, default=False,
                             help='Rank every step on the minimized structure instead of planning on the input structure')
     perf_group.add_argument('--site-order', type=Path,
-                            help='Replay a previous SITE_ORDER.csv instead of ranking')
+                            help='Follow a custom site order file (plain text e.g. A:42 / A:42:side, chain,residue[,group] CSV, or saved SITE_ORDER.csv)')
     perf_group.add_argument('--export-every-step', action=argparse.BooleanOptionalAction, default=False,
                             help='Export and round-trip validate every substitution step, not only saved stages')
     perf_group.add_argument('--verbose', action='store_true', help='Enable debug logging')

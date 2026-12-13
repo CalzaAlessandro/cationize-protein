@@ -340,7 +340,7 @@ time. Further documentation: [installation](../docs/INSTALL.md),
 | `--sampling-spacing` (alias `--grid-spacing`) | Spacing of the probe lattice built around each carboxyl group (Å). | `1` Å |
 | `--sphere-radius` | Radius of candidate sampling spheres around carboxyl oxygens (Å). | `5` Å |
 | `--relaxed-ranking` / `--no-relaxed-ranking` | Rank every step on the minimized structure instead of planning the whole order first on the supplied structure. Combine `--no-relaxed-ranking` to override `run.toml`. | Off |
-| `--site-order` | Replay the carboxyl order of an earlier run (its `SITE_ORDER.csv`) instead of ranking. A shorter file hands the remaining steps to the ranking rule. | Off |
+| `--site-order` | Follow a custom modification order instead of ranking. Accepts a plain-text site list (e.g. `A:42`, `A:42:side`, `A:585:terminal`), a custom CSV (`chain,residue[,group]`), or a saved `SITE_ORDER.csv`. A shorter file hands remaining steps to the ranking rule. | Off |
 | `--pbsa-nonlinear` / `--no-pbsa-nonlinear` | Use nonlinear PBSA (requires `--solver pbsa`). | Off (linear ICCG) |
 | `--keep-maps` / `--no-keep-maps` | Keep potential DX maps produced at each APBS/PBSA step. | Off |
 | `--beam-width` | Number of steric-search candidates retained. | `8` |
