@@ -1,3 +1,14 @@
+> [!IMPORTANT]
+> **This repository is archived and has been superseded by [`supercharge-protein`](https://github.com/CalzaAlessandro/supercharge-protein) (`v1.0.0`).**
+>
+> `supercharge-protein` unifies progressive protein cationization (`32` RESP templates + `JC` torsions), anionization (`28` RESP templates + `ZC` torsions), and mixed ampholytic supercharging (`3` bivalent terminal templates `ASM`/`GLM`/`LYM`) into one actively maintained package, and still provides the drop-in `cationize-protein` CLI command.
+>
+> Install the unified package instead:
+> ```sh
+> pip install git+https://github.com/CalzaAlessandro/supercharge-protein.git@v1.0.0
+> ```
+> This repository remains frozen in read-only mode to preserve historical citations and the Zenodo archive (`v1.2.0`).
+
 <h1 align="center">cationize-protein</h1>
 
 Build progressively cationized proteins and export validated structures and
